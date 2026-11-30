@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>La Glace Rouge — Red River Curling</title>
+<title>La Glace Rouge — Fur Trade Bonspiel</title>
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
 <style>
   * {
@@ -101,8 +101,8 @@
   function playStoneClack(intensity = 1) {
     if (!audioCtx) return;
     const vol = Math.min(0.45, Math.max(0.08, intensity * 0.25));
-    playTone(210, 'triangle', 0.07, vol);
-    playTone(540, 'square', 0.04, vol * 0.7);
+    playTone(175, 'triangle', 0.08, vol);
+    playTone(480, 'square', 0.04, vol * 0.65);
   }
 
   // --- 16-BIT SNES MASTER PALETTE ---
@@ -114,12 +114,16 @@
     SKIN: '#E0A97B',
     LIMESTONE_LIGHT: '#EAE6DC', LIMESTONE_MID: '#D4D0C5', LIMESTONE_DARK: '#9C9688',
     SPRUCE_DARK: '#0D261C', SPRUCE_MID: '#1B4332', SPRUCE_LIGHT: '#2D6A4F',
-    PRAIRIE_GOLD: '#D4A338', PRAIRIE_TAN: '#E5BE67', PRAIRIE_BROWN: '#8C6229'
+    PRAIRIE_GOLD: '#D4A338', PRAIRIE_TAN: '#E5BE67', PRAIRIE_BROWN: '#8C6229',
+    // Homemade Wooden Curling Rock Palettes
+    WALNUT_DARK: '#2E1407', WALNUT_MID: '#542710', WALNUT_LIGHT: '#7D3E1C', WALNUT_GRAIN: '#9C5228',
+    SPRUCE_WOOD_DARK: '#8A581E', SPRUCE_WOOD_MID: '#BA7E34', SPRUCE_WOOD_LIGHT: '#DCA050', SPRUCE_WOOD_GRAIN: '#F0BC70',
+    IRON_DARK: '#1C2026', IRON_MID: '#383F4A', IRON_RIVET: '#9AA3B0',
+    SILVER_LIGHT: '#F2F6FA', SILVER_MID: '#B8C4D0', SILVER_DARK: '#6B7A8C'
   };
 
   // --- 3-LAYER PARALLAX FALLING SNOW + CLOUDS ---
   const SNOW_LAYERS = [
-    // Layer 0: Distant fine snow
     Array.from({ length: 42 }, (_, i) => ({
       x: (i * 89) % 320,
       y: (i * 53) % 600,
@@ -129,7 +133,6 @@
       size: 1,
       color: 'rgba(224, 247, 250, 0.55)'
     })),
-    // Layer 1: Mid-ground flakes
     Array.from({ length: 30 }, (_, i) => ({
       x: (i * 113 + 17) % 320,
       y: (i * 71 + 29) % 600,
@@ -139,7 +142,6 @@
       size: 2,
       color: 'rgba(255, 255, 255, 0.82)'
     })),
-    // Layer 2: Foreground heavy snow gusts
     Array.from({ length: 18 }, (_, i) => ({
       x: (i * 137 + 41) % 320,
       y: (i * 97 + 13) % 600,
@@ -157,61 +159,441 @@
     { x: 255, y: 12, w: 40, spd: 0.07 }
   ];
 
-  // --- RINKS CONFIGURATION ---
-  const RINKS = [
+  // --- 7 BACKEND CURLING STRATEGY PROTOTYPES ---
+  const STRATEGY_PROTOTYPES = [
+    'GUARD FIRST',
+    'PARK & DEFEND',
+    'TAKE-OUT KING',
+    'DRAW MASTER',
+    'HOUSE PLAY',
+    'SIT ON TOP',
+    'HIT-N-ROLL'
+  ];
+
+  // --- 8 FUR TRADE COMPANY TEAMS ---
+  const BONSPIEL_TEAMS = [
     {
-      name: 'THE FORKS',
-      sub: 'UPPER FORT GARRY & ASSINIBOINE',
-      status: 'OPEN',
-      ends: 3
+      id: 0,
+      name: 'THE FREETRADERS',
+      short: 'FREETRADERS',
+      style: 'PLAYER RINK',
+      isPlayer: true,
+      color: PAL.GOLD,
+      flag: { bg: '#1A4B84', canton: '#0F294A', stripe: '#FFFFFF', emblem: '#F7C844', pattern: 'FREETRADER' }
     },
     {
-      name: 'LOWER FORT GARRY',
-      sub: 'STONE FORT & SHIELD SHORE',
-      status: 'LOCKED',
-      ends: 3
+      id: 1,
+      name: "HUDSON'S BAY CO.",
+      short: 'HBC',
+      style: '',
+      isPlayer: false,
+      color: '#FF6B6B',
+      flag: { bg: '#AD1C21', canton: '#1A3A6E', stripe: '#FFFFFF', emblem: '#F7C844', pattern: 'HBC' }
     },
     {
-      name: 'ST. BONIFACE BEND',
-      sub: 'CATHEDRAL & POINT DOUGLAS',
-      status: 'LOCKED',
-      ends: 3
+      id: 2,
+      name: 'NORTH WEST CO.',
+      short: 'NWC',
+      style: '',
+      isPlayer: false,
+      color: '#73EFF7',
+      flag: { bg: '#8C1D24', canton: '#0F6F9E', stripe: '#F7C844', emblem: '#FFFFFF', pattern: 'NWC' }
+    },
+    {
+      id: 3,
+      name: 'XY COMPANY',
+      short: 'XY CO.',
+      style: '',
+      isPlayer: false,
+      color: '#F7C844',
+      flag: { bg: '#23272E', canton: '#AD1C21', stripe: '#F7C844', emblem: '#F7C844', pattern: 'XY' }
+    },
+    {
+      id: 4,
+      name: 'AMERICAN FUR CO.',
+      short: 'AMER. FUR',
+      style: '',
+      isPlayer: false,
+      color: '#64B5F6',
+      flag: { bg: '#1D3E6E', canton: '#AD1C21', stripe: '#FFFFFF', emblem: '#F7C844', pattern: 'AFC' }
+    },
+    {
+      id: 5,
+      name: 'ROCKY MTN FUR CO.',
+      short: 'ROCKY MTN',
+      style: '',
+      isPlayer: false,
+      color: '#FFB74D',
+      flag: { bg: '#9C421A', canton: '#1B4332', stripe: '#F7C844', emblem: '#FFFFFF', pattern: 'RMF' }
+    },
+    {
+      id: 6,
+      name: 'PACIFIC FUR CO.',
+      short: 'PACIFIC FUR',
+      style: '',
+      isPlayer: false,
+      color: '#4DD0E1',
+      flag: { bg: '#00695C', canton: '#1A3A6E', stripe: '#80DEEA', emblem: '#FFFFFF', pattern: 'PFC' }
+    },
+    {
+      id: 7,
+      name: 'RUSSIAN-AMER. CO.',
+      short: 'RUSS-AMER',
+      style: '',
+      isPlayer: false,
+      color: '#E0E0E0',
+      flag: { bg: '#FFFFFF', canton: '#1A3A6E', stripe: '#AD1C21', emblem: '#F7C844', pattern: 'RAC' }
     }
   ];
 
-  // --- GAME STATE ---
+  // --- BONSPIEL TOURNAMENT STATE ---
+  let tourney = {
+    round: 0,
+    standings: [],
+    rrPairings: [],
+    qfMatches: [],
+    sfMatches: [],
+    finalMatch: null,
+    currentOpponentId: 1,
+    playerSeed: 1,
+    playerEliminated: false,
+    championId: null
+  };
+
+  function initBonspielTournament() {
+    tourney.round = 0;
+    tourney.playerEliminated = false;
+    tourney.championId = null;
+    tourney.qfMatches = [];
+    tourney.sfMatches = [];
+    tourney.finalMatch = null;
+
+    let shuffledStyles = [...STRATEGY_PROTOTYPES].sort(() => Math.random() - 0.5);
+    for (let i = 1; i < BONSPIEL_TEAMS.length; i++) {
+      BONSPIEL_TEAMS[i].style = shuffledStyles[i - 1];
+    }
+
+    tourney.standings = BONSPIEL_TEAMS.map(t => ({
+      teamId: t.id,
+      wins: 0,
+      losses: 0,
+      pf: 0,
+      pa: 0,
+      diff: 0,
+      seed: t.id + 1
+    }));
+
+    let aiIds = [1, 2, 3, 4, 5, 6, 7].sort(() => Math.random() - 0.5);
+    tourney.currentOpponentId = aiIds[0];
+    tourney.rrPairings = [
+      { a: 0, b: aiIds[0], scoreA: null, scoreB: null, winner: null },
+      { a: aiIds[1], b: aiIds[2], scoreA: null, scoreB: null, winner: null },
+      { a: aiIds[3], b: aiIds[4], scoreA: null, scoreB: null, winner: null },
+      { a: aiIds[5], b: aiIds[6], scoreA: null, scoreB: null, winner: null }
+    ];
+  }
+
+  function simulateNpc4EndMatch() {
+    let scoreA = 0;
+    let scoreB = 0;
+    for (let end = 1; end <= 4; end++) {
+      let r = Math.random();
+      if (r < 0.14) {
+        // Blank end
+      } else if (r < 0.57) {
+        scoreA += (Math.random() < 0.68) ? 1 : (Math.random() < 0.85 ? 2 : 3);
+      } else {
+        scoreB += (Math.random() < 0.68) ? 1 : (Math.random() < 0.85 ? 2 : 3);
+      }
+    }
+    if (scoreA === scoreB) {
+      if (Math.random() < 0.5) scoreA++;
+      else scoreB++;
+    }
+    return { scoreA, scoreB, winnerIsA: scoreA > scoreB };
+  }
+
+  function recordMatchResultInStandings(idA, idB, sA, sB) {
+    let recA = tourney.standings.find(s => s.teamId === idA);
+    let recB = tourney.standings.find(s => s.teamId === idB);
+    recA.pf += sA; recA.pa += sB; recA.diff = recA.pf - recA.pa;
+    recB.pf += sB; recB.pa += sA; recB.diff = recB.pf - recB.pa;
+    if (sA > sB) {
+      recA.wins++;
+      recB.losses++;
+    } else {
+      recB.wins++;
+      recA.losses++;
+    }
+  }
+
+  function completeCurrentTourneyMatch(pScore, oppScore) {
+    const oppId = tourney.currentOpponentId;
+
+    if (tourney.round === 0) {
+      tourney.rrPairings[0].scoreA = pScore;
+      tourney.rrPairings[0].scoreB = oppScore;
+      tourney.rrPairings[0].winner = pScore > oppScore ? 0 : oppId;
+      recordMatchResultInStandings(0, oppId, pScore, oppScore);
+
+      for (let i = 1; i < 4; i++) {
+        let m = tourney.rrPairings[i];
+        let sim = simulateNpc4EndMatch();
+        m.scoreA = sim.scoreA;
+        m.scoreB = sim.scoreB;
+        m.winner = sim.winnerIsA ? m.a : m.b;
+        recordMatchResultInStandings(m.a, m.b, sim.scoreA, sim.scoreB);
+      }
+
+      tourney.standings.sort((x, y) => {
+        if (y.wins !== x.wins) return y.wins - x.wins;
+        if (y.diff !== x.diff) return y.diff - x.diff;
+        if (y.pf !== x.pf) return y.pf - x.pf;
+        return Math.random() - 0.5;
+      });
+
+      tourney.standings.forEach((s, idx) => {
+        s.seed = idx + 1;
+        if (s.teamId === 0) tourney.playerSeed = s.seed;
+      });
+
+      const seedTeam = (seedNum) => tourney.standings[seedNum - 1].teamId;
+      tourney.qfMatches = [
+        { label: 'QF1 (1v8)', seedA: 1, seedB: 8, a: seedTeam(1), b: seedTeam(8), scoreA: null, scoreB: null, winner: null },
+        { label: 'QF2 (4v5)', seedA: 4, seedB: 5, a: seedTeam(4), b: seedTeam(5), scoreA: null, scoreB: null, winner: null },
+        { label: 'QF3 (2v7)', seedA: 2, seedB: 7, a: seedTeam(2), b: seedTeam(7), scoreA: null, scoreB: null, winner: null },
+        { label: 'QF4 (3v6)', seedA: 3, seedB: 6, a: seedTeam(3), b: seedTeam(6), scoreA: null, scoreB: null, winner: null }
+      ];
+
+      let playerQf = tourney.qfMatches.find(m => m.a === 0 || m.b === 0);
+      tourney.currentOpponentId = (playerQf.a === 0) ? playerQf.b : playerQf.a;
+      tourney.round = 1;
+    }
+    else if (tourney.round === 1) {
+      for (let m of tourney.qfMatches) {
+        if (m.a === 0 || m.b === 0) {
+          m.scoreA = (m.a === 0) ? pScore : oppScore;
+          m.scoreB = (m.b === 0) ? pScore : oppScore;
+          m.winner = (pScore > oppScore) ? 0 : oppId;
+        } else {
+          let sim = simulateNpc4EndMatch();
+          m.scoreA = sim.scoreA;
+          m.scoreB = sim.scoreB;
+          m.winner = sim.winnerIsA ? m.a : m.b;
+        }
+      }
+
+      if (pScore < oppScore) {
+        tourney.playerEliminated = true;
+        return;
+      }
+
+      tourney.sfMatches = [
+        { label: 'SF1', a: tourney.qfMatches[0].winner, b: tourney.qfMatches[1].winner, scoreA: null, scoreB: null, winner: null },
+        { label: 'SF2', a: tourney.qfMatches[2].winner, b: tourney.qfMatches[3].winner, scoreA: null, scoreB: null, winner: null }
+      ];
+
+      let playerSf = tourney.sfMatches.find(m => m.a === 0 || m.b === 0);
+      tourney.currentOpponentId = (playerSf.a === 0) ? playerSf.b : playerSf.a;
+      tourney.round = 2;
+    }
+    else if (tourney.round === 2) {
+      for (let m of tourney.sfMatches) {
+        if (m.a === 0 || m.b === 0) {
+          m.scoreA = (m.a === 0) ? pScore : oppScore;
+          m.scoreB = (m.b === 0) ? pScore : oppScore;
+          m.winner = (pScore > oppScore) ? 0 : oppId;
+        } else {
+          let sim = simulateNpc4EndMatch();
+          m.scoreA = sim.scoreA;
+          m.scoreB = sim.scoreB;
+          m.winner = sim.winnerIsA ? m.a : m.b;
+        }
+      }
+
+      if (pScore < oppScore) {
+        tourney.playerEliminated = true;
+        return;
+      }
+
+      tourney.finalMatch = {
+        a: tourney.sfMatches[0].winner,
+        b: tourney.sfMatches[1].winner,
+        scoreA: null,
+        scoreB: null,
+        winner: null
+      };
+      tourney.currentOpponentId = (tourney.finalMatch.a === 0) ? tourney.finalMatch.b : tourney.finalMatch.a;
+      tourney.round = 3;
+    }
+    else if (tourney.round === 3) {
+      let fm = tourney.finalMatch;
+      fm.scoreA = (fm.a === 0) ? pScore : oppScore;
+      fm.scoreB = (fm.b === 0) ? pScore : oppScore;
+      fm.winner = (pScore > oppScore) ? 0 : oppId;
+
+      if (pScore < oppScore) {
+        tourney.playerEliminated = true;
+        tourney.championId = oppId;
+      } else {
+        tourney.championId = 0;
+        tourney.round = 4;
+      }
+    }
+  }
+
+  // Simulates any remaining bracket rounds after the player is eliminated so the live bracket fills out cleanly
+  function simulateRemainingTourneyAfterElimination() {
+    if (tourney.round === 1) {
+      tourney.sfMatches = [
+        { label: 'SF1', a: tourney.qfMatches[0].winner, b: tourney.qfMatches[1].winner, scoreA: null, scoreB: null, winner: null },
+        { label: 'SF2', a: tourney.qfMatches[2].winner, b: tourney.qfMatches[3].winner, scoreA: null, scoreB: null, winner: null }
+      ];
+      for (let m of tourney.sfMatches) {
+        let sim = simulateNpc4EndMatch();
+        m.scoreA = sim.scoreA;
+        m.scoreB = sim.scoreB;
+        m.winner = sim.winnerIsA ? m.a : m.b;
+      }
+      tourney.finalMatch = {
+        a: tourney.sfMatches[0].winner,
+        b: tourney.sfMatches[1].winner,
+        scoreA: null,
+        scoreB: null,
+        winner: null
+      };
+      let fSim = simulateNpc4EndMatch();
+      tourney.finalMatch.scoreA = fSim.scoreA;
+      tourney.finalMatch.scoreB = fSim.scoreB;
+      tourney.finalMatch.winner = fSim.winnerIsA ? tourney.finalMatch.a : tourney.finalMatch.b;
+      tourney.championId = tourney.finalMatch.winner;
+    } else if (tourney.round === 2) {
+      tourney.finalMatch = {
+        a: tourney.sfMatches[0].winner,
+        b: tourney.sfMatches[1].winner,
+        scoreA: null,
+        scoreB: null,
+        winner: null
+      };
+      let fSim = simulateNpc4EndMatch();
+      tourney.finalMatch.scoreA = fSim.scoreA;
+      tourney.finalMatch.scoreB = fSim.scoreB;
+      tourney.finalMatch.winner = fSim.winnerIsA ? tourney.finalMatch.a : tourney.finalMatch.b;
+      tourney.championId = tourney.finalMatch.winner;
+    }
+  }
+
+  function getRoundTitle(rIdx) {
+    if (rIdx === 0) return 'ROUND ROBIN';
+    if (rIdx === 1) return 'QUARTER-FINALS';
+    if (rIdx === 2) return 'SEMI-FINALS';
+    return 'CHAMPIONSHIP FINAL';
+  }
+
+  // --- CUTSCENE STATE & SEQUENCER ---
+  // States:
+  // TITLE -> INTRO_CUTSCENE -> BRACKET -> AIM -> POWER -> AI_PREP -> SLIDE -> END_SUMMARY -> MATCH_OVER ->
+  //   (Win Finals) -> WIN_CUTSCENE -> TITLE
+  //   (Eliminated) -> ELIM_SLED_CUTSCENE -> ELIM_BRACKET_SIM -> WIN_CUTSCENE -> TITLE
   let state = 'TITLE';
   let frame = 0;
-  let selectedRinkIdx = 0;
   let isPaused = false;
+  let bracketTab = 0;
+
+  let introCut = {
+    step: 0,          // 0=FadeTitleOut, 1=SimpsonCall, 2=7SledsArrive, 3=SimpsonCount7, 4=FreetraderSled, 5=SimpsonHumph, 6=SimpsonChoice, 7=SimpsonCupWalk, 8=FadeBlack1Sec
+    timer: 0,
+    titleAlpha: 1,
+    blackAlpha: 0,
+    sledIndex: 0,
+    sledX: 350,
+    freetraderX: 350,
+    simpsonX: 184,
+    simpsonY: 84,
+    simpsonVisible: false,
+    cupRevealed: false
+  };
+
+  let winCut = {
+    timer: 0,
+    teamId: 0,
+    showCard: false
+  };
+
+  let elimCut = {
+    step: 0,          // 0=SledDepartsRight, 1=LiveBracketSim, 2=ChampionScene
+    timer: 0,
+    sledX: 165,
+    simStage: 0
+  };
+
+  function startIntroCutscene() {
+    initBonspielTournament();
+    introCut = {
+      step: 0,
+      timer: 0,
+      titleAlpha: 1,
+      blackAlpha: 0,
+      sledIndex: 0,
+      sledX: 345,
+      freetraderX: 345,
+      simpsonX: 184,
+      simpsonY: 84,
+      simpsonVisible: false,
+      cupRevealed: false
+    };
+    state = 'INTRO_CUTSCENE';
+  }
+
+  function startWinCutscene(championTeamId) {
+    winCut = {
+      timer: 0,
+      teamId: championTeamId,
+      showCard: false
+    };
+    state = 'WIN_CUTSCENE';
+  }
+
+  function startEliminationSequence() {
+    simulateRemainingTourneyAfterElimination();
+    elimCut = {
+      step: 0,
+      timer: 0,
+      sledX: 168,
+      simStage: 0
+    };
+    state = 'ELIM_CUTSCENE';
+  }
 
   let currentEnd = 1;
-  const totalEnds = 3;
+  const totalEnds = 4;
+  let isExtraEnd = false;
   const stonesPerTeam = 4;
   let playerStonesThrown = 0;
   let aiStonesThrown = 0;
   let isPlayerTurn = true;
+  let lastStoneTeam = 'PLAYER';
   let playerTotalScore = 0;
   let aiTotalScore = 0;
   let lastEndWinner = '';
   let lastEndPoints = 0;
 
   // --- RINK GEOMETRY ---
-  const WORLD_H = 1200;
-  const HOUSE_X = 160;
-  const HOUSE_Y = 215;
-  const HOUSE_R = 46;
-  const BACK_Y = 158;
-  const FAR_HOG_Y = 335;
-  const NEAR_HOG_Y = 1085;
-  const HACK_X = 160;
-  const HACK_Y = 1145;
-  const STONE_R = 7;
-
+  const WORLD_H = 1380;
   const BANK_LEFT_X = 53;
   const BANK_RIGHT_X = 267;
-  const SLOPE_ZONE = 24;
-  const SCOUT_CAM_Y = 132;
+  const HOUSE_X = 160;
+  const HOUSE_R = 107;
+  const HOUSE_Y = 268;
+  const BACK_Y = 156;
+  const FAR_HOG_Y = 510;
+  const NEAR_HOG_Y = 1260;
+  const HACK_X = 160;
+  const HACK_Y = 1320;
+  const STONE_R = 7;
+
+  const SLOPE_ZONE = 22;
+  const SCOUT_CAM_Y = 152;
 
   // --- REALISTIC CURLING KINEMATICS ---
   const ICE_DECEL = 0.0155;
@@ -225,7 +607,7 @@
   const DIST_HOG   = HACK_Y - FAR_HOG_Y;
   const DIST_HOUSE = HACK_Y - (HOUSE_Y + HOUSE_R);
   const DIST_BACK  = HACK_Y - BACK_Y;
-  const DIST_MAX   = 1750;
+  const DIST_MAX   = 1980;
 
   function getTargetDistanceFromPower(rawPct) {
     const p = Math.max(0, Math.min(100, rawPct));
@@ -269,13 +651,12 @@
   let activeStone = null;
   let sweepHeat = 0;
   let sweepPulse = 0;
-  let sweeperAnim = 0;
+  let broomTimer = 0;
   let aiThinkTimer = 0;
   let settleDelay = 0;
   let statusBanner = '';
 
   // --- POSTMESSAGE JOYSTICK & BUTTON ENGINE ---
-  // Works seamlessly with index.html's drag-joystick (initial pulse + 100ms repeat) and button signals
   const dpadExpiry = { UP: 0, DOWN: 0, LEFT: 0, RIGHT: 0 };
   const DPAD_HOLD_WINDOW_MS = 145;
   let lastBtnATime = 0;
@@ -293,10 +674,12 @@
     dpadExpiry.RIGHT = 0;
   }
 
-  function startMatch() {
+  function startBonspielMatch() {
     currentEnd = 1;
+    isExtraEnd = false;
     playerTotalScore = 0;
     aiTotalScore = 0;
+    lastStoneTeam = Math.random() < 0.5 ? 'PLAYER' : 'AI';
     startNewEnd();
   }
 
@@ -304,7 +687,7 @@
     stones = [];
     playerStonesThrown = 0;
     aiStonesThrown = 0;
-    isPlayerTurn = (currentEnd % 2 === 1);
+    isPlayerTurn = (lastStoneTeam === 'AI');
     prepareNextShot();
   }
 
@@ -328,20 +711,29 @@
 
     sweepHeat = 0;
     sweepPulse = 0;
-    sweeperAnim = 0;
+    broomTimer = 0;
     settleDelay = 0;
+
+    const opp = BONSPIEL_TEAMS[tourney.currentOpponentId];
+    const endLabel = isExtraEnd ? 'EXTRA END' : `END ${currentEnd}/${totalEnds}`;
 
     if (isPlayerTurn) {
       aimAngle = -Math.PI / 2;
       powerVal = 0;
       powerDir = 0.625;
       state = 'AIM';
-      statusBanner = `END ${currentEnd}/${totalEnds} • STONE ${playerStonesThrown + 1}/${stonesPerTeam}`;
+      const isLastRockOfEnd = (playerStonesThrown === stonesPerTeam - 1 && lastStoneTeam === 'PLAYER');
+      statusBanner = isLastRockOfEnd
+        ? `${endLabel} • LAST STONE OF END!`
+        : `${endLabel} • STONE ${playerStonesThrown + 1}/${stonesPerTeam}`;
       targetCamY = getHackCamY();
     } else {
       state = 'AI_PREP';
-      aiThinkTimer = 50;
-      statusBanner = `END ${currentEnd}/${totalEnds} • HBC STONE ${aiStonesThrown + 1}/${stonesPerTeam}`;
+      aiThinkTimer = 46;
+      const isLastRockOfEnd = (aiStonesThrown === stonesPerTeam - 1 && lastStoneTeam === 'AI');
+      statusBanner = isLastRockOfEnd
+        ? `${opp.short} • LAST STONE OF END!`
+        : `${opp.short} • STONE ${aiStonesThrown + 1}/${stonesPerTeam}`;
       targetCamY = getHackCamY();
     }
   }
@@ -358,7 +750,8 @@
     else aiStonesThrown++;
 
     playTone(180, 'triangle', 0.14, 0.14);
-    statusBanner = activeStone.team === 'PLAYER' ? "TAP 'A' TO SWEEP PEBBLE!" : "OFFICER RELEASES!";
+    const opp = BONSPIEL_TEAMS[tourney.currentOpponentId];
+    statusBanner = activeStone.team === 'PLAYER' ? "TAP 'A' TO SWEEP PEBBLE!" : `${opp.short} RELEASES!`;
     state = 'SLIDE';
   }
 
@@ -370,39 +763,109 @@
     if (spd > 0.35) {
       sweepPulse = Math.min(1.0, sweepPulse + 0.55);
       sweepHeat = Math.min(100, sweepHeat + 24);
-      sweeperAnim = 12;
+      broomTimer = 14;
       playSweepNoise();
     }
   }
 
-  // --- AI SHOT PLANNER ---
+  // --- 7 LOCKED-IN CURLING AI SHOT ENGINE ---
   function executeAIShot() {
-    let bestPlayerStone = null;
-    let bestPlayerDist = 999;
-    for (let s of stones) {
-      if (s.team === 'PLAYER') {
-        let d = Math.hypot(s.x - HOUSE_X, s.y - HOUSE_Y);
-        if (d < bestPlayerDist) { bestPlayerDist = d; bestPlayerStone = s; }
+    const opp = BONSPIEL_TEAMS[tourney.currentOpponentId];
+    const style = opp.style;
+    const shotNum = aiStonesThrown + 1;
+    const aiHasLastStone = (lastStoneTeam === 'AI');
+
+    let playerStones = stones
+      .filter(s => s.team === 'PLAYER')
+      .map(s => ({ s, dist: Math.hypot(s.x - HOUSE_X, s.y - HOUSE_Y) }))
+      .sort((a, b) => a.dist - b.dist);
+
+    let aiStones = stones
+      .filter(s => s.team === 'AI')
+      .map(s => ({ s, dist: Math.hypot(s.x - HOUSE_X, s.y - HOUSE_Y) }))
+      .sort((a, b) => a.dist - b.dist);
+
+    let closestPlayer = playerStones.length > 0 ? playerStones[0] : null;
+    let closestAi = aiStones.length > 0 ? aiStones[0] : null;
+    let centerGuards = stones.filter(s => s.y > HOUSE_Y + HOUSE_R && s.y < FAR_HOG_Y - 12 && Math.abs(s.x - HOUSE_X) < 34);
+
+    let targetX = HOUSE_X;
+    let targetY = HOUSE_Y;
+    let isTakeout = false;
+    let speedOverride = null;
+    let curlComp = 11;
+
+    if (style === 'GUARD FIRST') {
+      if (!aiHasLastStone && shotNum <= 2 && centerGuards.length < 2) {
+        targetX = HOUSE_X + (Math.random() - 0.5) * 18;
+        targetY = HOUSE_Y + HOUSE_R + 40 + Math.random() * 50;
+      } else if (aiHasLastStone && shotNum === 1 && centerGuards.length === 0) {
+        targetX = HOUSE_X + (Math.random() > 0.5 ? 32 : -32);
+        targetY = HOUSE_Y + HOUSE_R + 48;
+      } else {
+        targetX = HOUSE_X + (Math.random() - 0.5) * 16;
+        targetY = HOUSE_Y + (Math.random() - 0.5) * 14;
+      }
+    }
+    else if (style === 'PARK & DEFEND') {
+      if (!closestAi || closestAi.dist > 24) {
+        targetX = HOUSE_X + (Math.random() - 0.5) * 14;
+        targetY = HOUSE_Y - 12 + (Math.random() - 0.5) * 10;
+      } else {
+        targetX = closestAi.s.x + (Math.random() - 0.5) * 10;
+        targetY = Math.min(FAR_HOG_Y - 18, Math.max(HOUSE_Y + HOUSE_R + 24, closestAi.s.y + 75));
+      }
+    }
+    else if (style === 'TAKE-OUT KING') {
+      if (closestPlayer && closestPlayer.s.y < FAR_HOG_Y) {
+        targetX = closestPlayer.s.x;
+        targetY = closestPlayer.s.y;
+        isTakeout = true;
+        speedOverride = 7.25 + Math.random() * 0.45;
+      } else {
+        targetX = HOUSE_X + (Math.random() - 0.5) * 18;
+        targetY = HOUSE_Y + (Math.random() - 0.5) * 18;
+      }
+    }
+    else if (style === 'DRAW MASTER') {
+      targetX = HOUSE_X + (Math.random() - 0.5) * 8;
+      targetY = HOUSE_Y + (Math.random() - 0.5) * 8;
+    }
+    else if (style === 'HOUSE PLAY') {
+      const wingOffsets = [-46, 46, -24, 24];
+      targetX = HOUSE_X + wingOffsets[(shotNum - 1) % 4] + (Math.random() - 0.5) * 12;
+      targetY = HOUSE_Y + (Math.random() - 0.5) * 24;
+    }
+    else if (style === 'SIT ON TOP') {
+      if (closestPlayer && closestPlayer.dist < HOUSE_R - 8) {
+        targetX = closestPlayer.s.x + (Math.random() - 0.5) * 5;
+        targetY = closestPlayer.s.y + STONE_R * 2 + 2;
+      } else {
+        targetX = HOUSE_X + (Math.random() - 0.5) * 12;
+        targetY = HOUSE_Y + 4;
+      }
+    }
+    else if (style === 'HIT-N-ROLL') {
+      if (closestPlayer && closestPlayer.dist < HOUSE_R) {
+        let rollDir = closestPlayer.s.x < HOUSE_X ? -3 : 3;
+        targetX = closestPlayer.s.x + rollDir;
+        targetY = closestPlayer.s.y;
+        isTakeout = true;
+        speedOverride = 6.80 + Math.random() * 0.35;
+      } else {
+        targetX = HOUSE_X + (Math.random() - 0.5) * 16;
+        targetY = HOUSE_Y + (Math.random() - 0.5) * 16;
       }
     }
 
-    let targetX = HOUSE_X + (Math.random() - 0.5) * 14;
-    let targetY = HOUSE_Y + (Math.random() - 0.5) * 14;
-    let aiSpin = Math.random() > 0.5 ? 1 : -1;
-    let isTakeout = (bestPlayerStone && bestPlayerDist < 28 && Math.random() < 0.55);
-
-    if (isTakeout) {
-      targetX = bestPlayerStone.x;
-      targetY = bestPlayerStone.y;
-    }
-
+    let aiSpin = targetX >= HOUSE_X ? -1 : 1;
     let travelDist = Math.hypot(targetX - HACK_X, targetY - HACK_Y);
-    let aiSpeed = isTakeout
-      ? (6.45 + Math.random() * 0.55)
-      : (Math.sqrt(2 * ICE_DECEL * travelDist) + (Math.random() - 0.5) * 0.14);
+    let aiSpeed = speedOverride !== null
+      ? speedOverride
+      : (Math.sqrt(2 * ICE_DECEL * travelDist) + (Math.random() - 0.5) * 0.11);
 
-    let curlCompensation = isTakeout ? 4 : 11;
-    let compensatedX = targetX - (aiSpin * curlCompensation);
+    curlComp = isTakeout ? 4 : 11;
+    let compensatedX = targetX - (aiSpin * curlComp);
     let aiAngle = Math.atan2(targetY - HACK_Y, compensatedX - HACK_X);
     releaseStone(aiSpeed, aiSpin, aiAngle);
   }
@@ -416,13 +879,13 @@
       if (spd > 1.4 && spd < 3.6 && Math.random() < 0.12) {
         sweepPulse = Math.min(1.0, sweepPulse + 0.45);
         sweepHeat = Math.min(100, sweepHeat + 18);
-        sweeperAnim = 10;
+        broomTimer = 12;
       }
     }
 
     if (sweepPulse > 0) sweepPulse = Math.max(0, sweepPulse - 0.065);
     if (sweepHeat > 0) sweepHeat = Math.max(0, sweepHeat - 1.8);
-    if (sweeperAnim > 0) sweeperAnim--;
+    if (broomTimer > 0) broomTimer--;
 
     for (let i = 0; i < stones.length; i++) {
       let s = stones[i];
@@ -558,7 +1021,7 @@
     }
   }
 
-  // --- CURLING END SCORING ---
+  // --- CURLING END SCORING & LAST STONE RULE TRANSFER ---
   function evaluateEndScore() {
     const maxRingR = HOUSE_R + STONE_R;
     let inHouse = stones
@@ -580,9 +1043,11 @@
       lastEndPoints = pts;
       if (winnerTeam === 'PLAYER') {
         playerTotalScore += pts;
+        lastStoneTeam = 'AI';
         playTone(587, 'square', 0.25);
       } else {
         aiTotalScore += pts;
+        lastStoneTeam = 'PLAYER';
         playTone(196, 'sawtooth', 0.25);
       }
     }
@@ -601,15 +1066,34 @@
     initAudio();
     if (state === 'TITLE') {
       playTone(440, 'square', 0.1);
-      state = 'RINK_SELECT';
+      startIntroCutscene();
     }
-    else if (state === 'RINK_SELECT') {
-      if (RINKS[selectedRinkIdx].status === 'OPEN') {
-        playTone(523, 'square', 0.12);
-        startMatch();
-      } else {
-        playTone(160, 'sawtooth', 0.1);
+    else if (state === 'INTRO_CUTSCENE') {
+      // Advance interactive Gov'ner George Simpson dialogue prompts
+      if (introCut.step === 1) {
+        playTone(480, 'triangle', 0.08);
+        introCut.step = 2; // Clears dialogue box; 7 company dog sleds begin arriving
+        introCut.sledIndex = 0;
+        introCut.sledX = 345;
+      } else if (introCut.step === 3) {
+        playTone(480, 'triangle', 0.08);
+        introCut.step = 4; // Closes text box; Freetrader dog sled arrives
+        introCut.freetraderX = 345;
+      } else if (introCut.step === 5) {
+        playTone(420, 'triangle', 0.08);
+        introCut.step = 6; // Clears text (keeps box) to "I guess we have no other choice"
+      } else if (introCut.step === 6) {
+        playTone(480, 'triangle', 0.08);
+        introCut.step = 7; // Closes text box; Simpson walks down to the curling rocks on the ice
+      } else if (introCut.step === 8) {
+        playTone(587, 'square', 0.14);
+        introCut.step = 9; // Fades screen to black for 1 second, then enters bracket menu
+        introCut.timer = 0;
       }
+    }
+    else if (state === 'BRACKET') {
+      playTone(523, 'square', 0.12);
+      startBonspielMatch();
     }
     else if (state === 'AIM') {
       playTone(392, 'square', 0.08);
@@ -628,7 +1112,14 @@
     else if (state === 'END_SUMMARY') {
       playTone(440, 'square', 0.1);
       if (currentEnd >= totalEnds) {
-        state = 'MATCH_OVER';
+        if (playerTotalScore === aiTotalScore) {
+          isExtraEnd = true;
+          currentEnd++;
+          startNewEnd();
+        } else {
+          completeCurrentTourneyMatch(playerTotalScore, aiTotalScore);
+          state = 'MATCH_OVER';
+        }
       } else {
         currentEnd++;
         startNewEnd();
@@ -636,7 +1127,22 @@
     }
     else if (state === 'MATCH_OVER') {
       playTone(440, 'square', 0.1);
-      state = 'RINK_SELECT';
+      if (tourney.playerEliminated) {
+        // Eliminated: Freetrader dog sled departs right -> live bracket sim -> Champion scene
+        startEliminationSequence();
+      } else if (tourney.round === 4) {
+        // Won the Championship Final: immediately play Freetrader Red River Cup victory cutscene
+        startWinCutscene(0);
+      } else {
+        bracketTab = 0;
+        state = 'BRACKET';
+      }
+    }
+    else if (state === 'WIN_CUTSCENE') {
+      if (winCut.showCard) {
+        playTone(440, 'square', 0.1);
+        state = 'TITLE';
+      }
     }
   }
 
@@ -647,14 +1153,14 @@
     if (isPaused) return;
 
     initAudio();
-    if (state === 'AIM') {
+    if (state === 'BRACKET') {
+      bracketTab = (bracketTab + 1) % 2;
+      playTone(360, 'triangle', 0.06);
+    } else if (state === 'AIM') {
       spinDir *= -1;
       playTone(340, 'triangle', 0.06);
     } else if (state === 'SLIDE') {
       triggerSweep();
-    } else if (state === 'RINK_SELECT') {
-      state = 'TITLE';
-      playTone(300, 'triangle', 0.06);
     }
   }
 
@@ -664,14 +1170,10 @@
     const wasAlreadyHeld = now < dpadExpiry[dir];
     dpadExpiry[dir] = now + DPAD_HOLD_WINDOW_MS;
 
-    if (state === 'RINK_SELECT') {
-      if (dir === 'UP') {
-        selectedRinkIdx = (selectedRinkIdx + RINKS.length - 1) % RINKS.length;
-        playTone(320, 'triangle', 0.05);
-      }
-      if (dir === 'DOWN') {
-        selectedRinkIdx = (selectedRinkIdx + 1) % RINKS.length;
-        playTone(320, 'triangle', 0.05);
+    if (state === 'BRACKET') {
+      if (dir === 'LEFT' || dir === 'RIGHT') {
+        bracketTab = (bracketTab + 1) % 2;
+        playTone(340, 'triangle', 0.05);
       }
     } else if (state === 'AIM' && !wasAlreadyHeld) {
       if (dir === 'LEFT')  aimAngle = Math.max(-Math.PI * 0.68, aimAngle - 0.014);
@@ -684,7 +1186,6 @@
     if (isPaused) return;
     frame++;
 
-    // Update 3-layer falling snow particles
     for (let l = 0; l < SNOW_LAYERS.length; l++) {
       const layer = SNOW_LAYERS[l];
       for (let f of layer) {
@@ -699,13 +1200,89 @@
       }
     }
 
-    // Drift sky clouds
     for (let c of SKY_CLOUDS) {
       c.x += c.spd;
       if (c.x > VIEW_W + 20) c.x = -c.w - 10;
     }
 
-    if (state === 'AIM') {
+    // --- CUTSCENE STATE MACHINE UPDATES ---
+    if (state === 'INTRO_CUTSCENE') {
+      introCut.timer++;
+      if (introCut.step === 0) {
+        // Fade out title box over Fort Garry & frozen forks
+        introCut.titleAlpha = Math.max(0, introCut.titleAlpha - 0.04);
+        if (introCut.titleAlpha <= 0) {
+          introCut.step = 1;
+          introCut.simpsonVisible = true;
+          playTone(392, 'triangle', 0.1);
+        }
+      } else if (introCut.step === 2) {
+        // 1 by 1, 7 registered company dog sled teams arrive from offscreen right and enter the fort
+        introCut.sledX -= 3.2;
+        if (introCut.sledX <= 176) {
+          playTone(320 + introCut.sledIndex * 35, 'triangle', 0.06);
+          introCut.sledIndex++;
+          if (introCut.sledIndex >= 7) {
+            introCut.step = 3; // Simpson counts 1..7
+          } else {
+            introCut.sledX = 345;
+          }
+        }
+      } else if (introCut.step === 4) {
+        // Final dog sled flying the Freetrader flag arrives and enters the fort
+        introCut.freetraderX -= 2.8;
+        if (introCut.freetraderX <= 176) {
+          playTone(260, 'triangle', 0.09);
+          introCut.step = 5; // Simpson: "Freetraders are NOT a company. Humph...."
+        }
+      } else if (introCut.step === 7) {
+        // Gov'ner Simpson leaves the fort and walks toward the curling rocks on the frozen river
+        if (introCut.simpsonX > 158) introCut.simpsonX -= 0.7;
+        if (introCut.simpsonY < 126) {
+          introCut.simpsonY += 0.9;
+        } else {
+          introCut.cupRevealed = true;
+          introCut.step = 8;
+          playTone(523, 'square', 0.16);
+        }
+      } else if (introCut.step === 9) {
+        // Fade screen to black, hold 1 second all black, then load bracket menu
+        if (introCut.blackAlpha < 1) {
+          introCut.blackAlpha = Math.min(1, introCut.blackAlpha + 0.04);
+          introCut.timer = 0;
+        } else if (introCut.timer >= 60) {
+          bracketTab = 0;
+          state = 'BRACKET';
+        }
+      }
+    }
+    else if (state === 'WIN_CUTSCENE') {
+      winCut.timer++;
+      if (winCut.timer >= 55 && !winCut.showCard) {
+        winCut.showCard = true;
+        playTone(587, 'square', 0.25);
+      }
+    }
+    else if (state === 'ELIM_CUTSCENE') {
+      elimCut.timer++;
+      if (elimCut.step === 0) {
+        // Eliminated Freetrader dog sled leaves Fort Garry scene, travelling off the right side of the screen
+        elimCut.sledX += 2.2;
+        if (elimCut.sledX > VIEW_W + 75) {
+          elimCut.step = 1;
+          elimCut.timer = 0;
+          elimCut.simStage = 0;
+        }
+      } else if (elimCut.step === 1) {
+        // Live-simulated bracket filling out the remaining tournament rounds
+        if (elimCut.timer === 45) { elimCut.simStage = 1; playTone(380, 'triangle', 0.08); }
+        if (elimCut.timer === 95) { elimCut.simStage = 2; playTone(440, 'triangle', 0.08); }
+        if (elimCut.timer >= 150) {
+          startWinCutscene(tourney.championId);
+        }
+      }
+    }
+    else if (state === 'AIM') {
       if (isDpadHeld('LEFT'))  aimAngle = Math.max(-Math.PI * 0.68, aimAngle - 0.010);
       if (isDpadHeld('RIGHT')) aimAngle = Math.min(-Math.PI * 0.32, aimAngle + 0.010);
 
@@ -750,6 +1327,273 @@
     }
     ctx.fillStyle = color;
     ctx.fillText(txt, x, y);
+  }
+
+  // Word-wrapped pixel text box helper for cutscenes
+  function drawWrappedDialogueBox(speaker, text, boxY, showPrompt = true) {
+    const boxX = 12;
+    const boxW = VIEW_W - 24;
+    const boxH = 56;
+
+    ctx.fillStyle = 'rgba(14, 42, 30, 0.94)';
+    ctx.fillRect(boxX, boxY, boxW, boxH);
+    ctx.strokeStyle = PAL.GOLD;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(boxX, boxY, boxW, boxH);
+
+    if (speaker) {
+      drawPixelText(speaker, boxX + 8, boxY + 12, 5, PAL.GOLD);
+    }
+
+    if (text) {
+      const words = text.split(' ');
+      let lines = [];
+      let line = '';
+      for (let w of words) {
+        let test = line ? `${line} ${w}` : w;
+        if (test.length > 44) {
+          lines.push(line);
+          line = w;
+        } else {
+          line = test;
+        }
+      }
+      if (line) lines.push(line);
+
+      for (let i = 0; i < Math.min(3, lines.length); i++) {
+        drawPixelText(lines[i], boxX + 8, boxY + 23 + i * 9, 5, PAL.WHITE, 'left', false);
+      }
+    }
+
+    if (showPrompt && frame % 50 < 30) {
+      drawPixelText("PRESS 'A'", boxX + boxW - 8, boxY + boxH - 5, 5, PAL.SEA_GREEN, 'right', false);
+    }
+  }
+
+  // --- GOV'NER GEORGE SIMPSON PIXEL SPRITE ---
+  function drawGovernorSimpson(x, y, holdingCup = false) {
+    const sx = Math.round(x);
+    const sy = Math.round(y);
+    const walkBob = (state === 'INTRO_CUTSCENE' && introCut.step === 7) ? Math.round(Math.sin(frame * 0.3) * 1) : 0;
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0, 30, 50, 0.35)';
+    ctx.fillRect(sx - 4, sy + 13, 8, 3);
+
+    // Tall Beaver Top Hat
+    ctx.fillStyle = PAL.BLACK;
+    ctx.fillRect(sx - 3, sy - 4 + walkBob, 6, 5);
+    ctx.fillRect(sx - 4, sy + 0 + walkBob, 8, 1);
+    ctx.fillStyle = PAL.GOLD;
+    ctx.fillRect(sx - 3, sy - 1 + walkBob, 6, 1);
+
+    // Face & Sideburns
+    ctx.fillStyle = PAL.SKIN;
+    ctx.fillRect(sx - 2, sy + 1 + walkBob, 4, 4);
+    ctx.fillStyle = PAL.GRAY_LIGHT;
+    ctx.fillRect(sx - 3, sy + 2 + walkBob, 1, 2);
+    ctx.fillRect(sx + 2, sy + 2 + walkBob, 1, 2);
+
+    // Governor's Navy/Scarlet Greatcoat & Gold Buttons
+    ctx.fillStyle = '#162840';
+    ctx.fillRect(sx - 4, sy + 5 + walkBob, 8, 7);
+    ctx.fillStyle = PAL.RED;
+    ctx.fillRect(sx - 3, sy + 5 + walkBob, 6, 2);
+    ctx.fillStyle = PAL.GOLD;
+    ctx.fillRect(sx, sy + 7 + walkBob, 1, 4);
+
+    // Boots
+    ctx.fillStyle = PAL.BLACK;
+    ctx.fillRect(sx - 3, sy + 12, 2, 2);
+    ctx.fillRect(sx + 1, sy + 12, 2, 2);
+
+    if (holdingCup) {
+      drawRedRiverCup(sx + 8, sy + 4);
+    }
+  }
+
+  // --- 1800s SILVER "RED RIVER CUP" TROPHY ---
+  function drawRedRiverCup(x, y) {
+    const cx = Math.round(x);
+    const cy = Math.round(y);
+
+    // Subtle silver glint
+    if (frame % 40 < 20) {
+      ctx.fillStyle = PAL.WHITE;
+      ctx.fillRect(cx - 2, cy - 3, 1, 1);
+      ctx.fillRect(cx + 6, cy - 1, 1, 1);
+    }
+
+    // Dark outline
+    ctx.fillStyle = PAL.BLACK;
+    ctx.fillRect(cx - 1, cy, 7, 5);
+    ctx.fillRect(cx + 1, cy + 5, 3, 3);
+    ctx.fillRect(cx, cy + 8, 5, 2);
+    // Twin handles
+    ctx.fillRect(cx - 2, cy + 1, 1, 3);
+    ctx.fillRect(cx + 6, cy + 1, 1, 3);
+
+    // Silver Chalice Body
+    ctx.fillStyle = PAL.SILVER_MID;
+    ctx.fillRect(cx, cy + 1, 5, 4);
+    ctx.fillStyle = PAL.SILVER_LIGHT;
+    ctx.fillRect(cx, cy + 1, 2, 4);
+    // Gold Rim & Stem
+    ctx.fillStyle = PAL.GOLD;
+    ctx.fillRect(cx, cy, 5, 1);
+    ctx.fillStyle = PAL.SILVER_DARK;
+    ctx.fillRect(cx + 2, cy + 5, 1, 3);
+    // Pedestal Base
+    ctx.fillStyle = PAL.WALNUT_DARK;
+    ctx.fillRect(cx, cy + 8, 5, 2);
+  }
+
+  // --- FUR TRADE DOG SLED TEAM WITH COMPANY FLAG (facingLeft = true arrives from right; false departs right) ---
+  function drawDogSledTeam(x, y, teamId, facingLeft = true, hasCup = false) {
+    const sx = Math.round(x);
+    const sy = Math.round(y);
+    const dir = facingLeft ? -1 : 1;
+    const stride = Math.round(Math.sin(frame * 0.45) * 2);
+
+    // 1. Two Husky / Sled Dogs pulling ahead
+    for (let d = 0; d < 2; d++) {
+      let dx = sx + dir * (28 + d * 16);
+      let dy = sy + 6;
+      // Harness trace line
+      ctx.fillStyle = PAL.PRAIRIE_BROWN;
+      ctx.fillRect(Math.min(sx, dx), dy + 2, Math.abs(dx - sx), 1);
+
+      // Dog body
+      ctx.fillStyle = d === 0 ? '#4A525D' : '#8E99A2';
+      ctx.fillRect(dx - 4, dy, 8, 4);
+      ctx.fillStyle = PAL.WHITE;
+      ctx.fillRect(dx - 3, dy + 2, 6, 2);
+      // Dog head & ears
+      ctx.fillStyle = PAL.BLACK;
+      ctx.fillRect(dx + dir * 4 - 2, dy - 2, 4, 4);
+      // Animated legs
+      ctx.fillStyle = PAL.WHITE;
+      ctx.fillRect(dx - 3 + stride, dy + 4, 2, 2);
+      ctx.fillRect(dx + 2 - stride, dy + 4, 2, 2);
+    }
+
+    // 2. Wooden Toboggan / Carriole Sled & Curved Runners
+    ctx.fillStyle = PAL.WALNUT_DARK;
+    ctx.fillRect(sx - 12, sy + 9, 24, 2);
+    ctx.fillStyle = PAL.WALNUT_MID;
+    ctx.fillRect(sx - 10, sy + 3, 20, 6);
+    ctx.fillStyle = PAL.PRAIRIE_GOLD;
+    ctx.fillRect(sx - 9, sy + 4, 18, 2);
+    // Upright rear handlebar
+    let backX = sx - dir * 10;
+    ctx.fillStyle = PAL.WALNUT_DARK;
+    ctx.fillRect(backX, sy - 4, 2, 8);
+
+    // Driver / Tripman standing on rear runners
+    ctx.fillStyle = '#1A3A6E';
+    ctx.fillRect(backX - 2, sy - 9, 4, 6);
+    ctx.fillStyle = PAL.RED;
+    ctx.fillRect(backX - 2, sy - 11, 4, 2);
+    ctx.fillStyle = PAL.SKIN;
+    ctx.fillRect(backX - 1, sy - 9, 2, 2);
+
+    // Optional Red River Cup resting inside the sled cargo bed
+    if (hasCup) {
+      drawRedRiverCup(sx - 2, sy - 5);
+    }
+
+    // 3. Company Flag mounted on sled mast
+    const mastX = sx + dir * 6;
+    ctx.fillStyle = PAL.HIDE;
+    ctx.fillRect(mastX, sy - 11, 1, 14);
+    drawCompanyFlag(teamId, mastX + 1, sy - 11);
+  }
+
+  // --- STATIC FUR TRADE COMPANY LOGO FLAG (11x7) ---
+  function drawCompanyFlag(teamId, x, y) {
+    const team = BONSPIEL_TEAMS[teamId] || BONSPIEL_TEAMS[0];
+    const f = team.flag;
+    const fx = Math.round(x);
+    const fy = Math.round(y);
+
+    ctx.fillStyle = f.bg;
+    ctx.fillRect(fx, fy, 11, 7);
+
+    if (f.pattern === 'HBC') {
+      ctx.fillStyle = f.canton;
+      ctx.fillRect(fx, fy, 4, 3);
+      ctx.fillStyle = f.stripe;
+      ctx.fillRect(fx + 1, fy, 1, 3);
+      ctx.fillRect(fx, fy + 1, 3, 1);
+      ctx.fillRect(fx + 5, fy + 3, 5, 2);
+    } else if (f.pattern === 'NWC') {
+      ctx.fillStyle = f.canton;
+      ctx.fillRect(fx, fy, 4, 3);
+      ctx.fillStyle = f.stripe;
+      ctx.fillRect(fx + 5, fy + 3, 5, 2);
+      ctx.fillStyle = f.emblem;
+      ctx.fillRect(fx + 1, fy + 1, 2, 1);
+    } else if (f.pattern === 'XY') {
+      ctx.fillStyle = f.stripe;
+      ctx.fillRect(fx + 1, fy + 1, 2, 1);
+      ctx.fillRect(fx + 3, fy + 3, 2, 1);
+      ctx.fillRect(fx + 1, fy + 5, 2, 1);
+      ctx.fillRect(fx + 7, fy + 2, 2, 3);
+    } else if (f.pattern === 'AFC') {
+      ctx.fillStyle = f.canton;
+      ctx.fillRect(fx, fy, 4, 4);
+      ctx.fillStyle = f.emblem;
+      ctx.fillRect(fx + 1, fy + 1, 2, 2);
+      ctx.fillStyle = f.stripe;
+      ctx.fillRect(fx + 4, fy + 1, 7, 1);
+      ctx.fillRect(fx + 4, fy + 4, 7, 1);
+    } else if (f.pattern === 'RMF') {
+      ctx.fillStyle = f.canton;
+      ctx.fillRect(fx, fy, 4, 4);
+      ctx.fillStyle = f.stripe;
+      ctx.fillRect(fx + 5, fy + 4, 5, 1);
+      ctx.fillRect(fx + 6, fy + 2, 3, 2);
+    } else if (f.pattern === 'PFC') {
+      ctx.fillStyle = f.canton;
+      ctx.fillRect(fx, fy, 4, 3);
+      ctx.fillStyle = f.stripe;
+      ctx.fillRect(fx, fy + 4, 11, 2);
+    } else if (f.pattern === 'RAC') {
+      ctx.fillStyle = f.canton;
+      ctx.fillRect(fx, fy + 2, 11, 2);
+      ctx.fillStyle = f.stripe;
+      ctx.fillRect(fx, fy + 4, 11, 3);
+      ctx.fillStyle = f.emblem;
+      ctx.fillRect(fx + 4, fy + 2, 2, 2);
+    } else {
+      ctx.fillStyle = f.stripe;
+      ctx.fillRect(fx + 2, fy + 2, 3, 3);
+      ctx.fillRect(fx + 6, fy + 2, 3, 3);
+      ctx.fillStyle = f.emblem;
+      ctx.fillRect(fx + 5, fy + 3, 1, 1);
+    }
+
+    ctx.strokeStyle = PAL.BLACK;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(fx - 0.5, fy - 0.5, 12, 8);
+  }
+
+  // --- MINI TRIANGULAR WITCHES' CORNBROOM ICON FOR TOP SCOREBOARD ---
+  function drawMiniCornBroomIcon(x, y) {
+    const bx = Math.round(x);
+    const by = Math.round(y);
+    ctx.fillStyle = PAL.SPRUCE_WOOD_LIGHT;
+    ctx.fillRect(bx + 3, by, 2, 5);
+    ctx.fillStyle = PAL.RED;
+    ctx.fillRect(bx + 2, by + 5, 4, 1);
+    ctx.fillStyle = PAL.GOLD;
+    ctx.fillRect(bx + 2, by + 6, 4, 1);
+    ctx.fillRect(bx + 1, by + 7, 6, 2);
+    ctx.fillStyle = PAL.PRAIRIE_GOLD;
+    ctx.fillRect(bx,     by + 9, 8, 2);
+    ctx.fillStyle = PAL.WALNUT_DARK;
+    ctx.fillRect(bx + 2, by + 10, 1, 1);
+    ctx.fillRect(bx + 5, by + 10, 1, 1);
   }
 
   function drawSnowLayer(layerIdx, maxY = VIEW_H) {
@@ -891,9 +1735,8 @@
     ctx.restore();
   }
 
-  // --- 5-LAYER PARALLAX RED RIVER VALLEY BACKDROP + LAYERED SNOWFALL ---
-  function drawRedRiverValleyBackdrop(offsetY, parallaxShift = 0) {
-    // Layer 0: Deep Winter Sub-Arctic Sky Banding
+  // --- 5-LAYER PARALLAX RED RIVER VALLEY BACKDROP (Supports Z-layered sled entry behind Fort Garry) ---
+  function drawRedRiverValleyBackdrop(offsetY, parallaxShift = 0, sledBehindFort = null) {
     ctx.fillStyle = '#18364F';
     ctx.fillRect(0, offsetY, VIEW_W, 38);
     ctx.fillStyle = '#386A8C';
@@ -901,7 +1744,6 @@
     ctx.fillStyle = '#6EA5C9';
     ctx.fillRect(0, offsetY + 56, VIEW_W, 22);
 
-    // Layer 1: Drifting Winter Sky Clouds (Parallax 0.15x)
     for (let c of SKY_CLOUDS) {
       let cx = Math.round((c.x + parallaxShift * 0.15) % (VIEW_W + 60));
       if (cx < -60) cx += VIEW_W + 60;
@@ -911,10 +1753,8 @@
       ctx.fillRect(cx, cy + 3, c.w, 4);
     }
 
-    // Far fine snow layer falling behind distant treeline
     drawSnowLayer(0, offsetY + 118);
 
-    // Layer 2: Distant Red River Valley Horizon Treeline Silhouette (Parallax 0.25x)
     ctx.fillStyle = '#26495C';
     for (let hx = -40; hx < VIEW_W + 60; hx += 36) {
       let tx = Math.round(hx + ((parallaxShift * 0.25) % 36));
@@ -923,16 +1763,13 @@
       ctx.fillRect(tx + 9, offsetY + 57, 6, 4);
     }
 
-    // Layer 3: Snow-Covered North Bank & Forks Terraces
     ctx.fillStyle = PAL.ICE_LIGHT;
     ctx.fillRect(0, offsetY + 72, VIEW_W, 42);
     ctx.fillStyle = '#C5DCE8';
     ctx.fillRect(0, offsetY + 96, VIEW_W, 18);
 
-    // Mid-layer snowfall drifting across the snowbanks
     drawSnowLayer(1, offsetY + 118);
 
-    // Layer 4: Midground Spruce Groves, Assiniboine Conjunction & Upper Fort Garry (Parallax 0.55x)
     const midShift = Math.round(parallaxShift * 0.55);
 
     drawSnowSpruce(14 + midShift, offsetY + 52, 1.1);
@@ -940,7 +1777,6 @@
     drawWinterGrassClump(56 + midShift, offsetY + 75);
     drawWinterGrassClump(76 + midShift, offsetY + 78);
 
-    // Incoming Frozen Assiniboine Conjunction Notch
     ctx.fillStyle = '#9BB8C9';
     ctx.fillRect(58 + midShift, offsetY + 86, 62, 12);
     ctx.fillStyle = PAL.ICE_DARK;
@@ -951,7 +1787,18 @@
     ctx.fillRect(72 + midShift, offsetY + 99, 18, 2);
     ctx.fillRect(88 + midShift, offsetY + 106, 22, 2);
 
-    // Upper Fort Garry
+    // Render arriving/departing dog sled BEHIND Upper Fort Garry so it enters/exits cleanly through the gate!
+    if (sledBehindFort) {
+      drawDogSledTeam(
+        sledBehindFort.x,
+        offsetY + 68,
+        sledBehindFort.teamId,
+        sledBehindFort.facingLeft,
+        sledBehindFort.hasCup
+      );
+    }
+
+    // Upper Fort Garry (Layers directly over the sled as it enters the gate)
     drawWinterUpperFortGarry(124 + midShift, offsetY + 38, 0.88);
 
     drawSnowSpruce(256 + midShift, offsetY + 55, 1.05);
@@ -959,7 +1806,6 @@
     drawWinterGrassClump(242 + midShift, offsetY + 78);
     drawWinterGrassClump(296 + midShift, offsetY + 80);
 
-    // Layer 5: Foreground Riverbank Snow Ledge & Reeds (Parallax 1.0x)
     ctx.fillStyle = PAL.ICE_DARK;
     ctx.fillRect(0, offsetY + 112, VIEW_W, 6);
     drawWinterGrassClump(18, offsetY + 106);
@@ -970,9 +1816,16 @@
     drawWinterGrassClump(282, offsetY + 107);
   }
 
+  // --- HOMEMADE TURNED-WOOD & IRON-BANDED CURLING STONE ---
   function drawCurlingStone(x, y, team, spinAngle = 0, isGlowing = false) {
     const sx = Math.round(x);
     const sy = Math.round(y);
+    const isPlayer = (team === 'PLAYER');
+
+    const woodDark  = isPlayer ? PAL.WALNUT_DARK  : PAL.SPRUCE_WOOD_DARK;
+    const woodMid   = isPlayer ? PAL.WALNUT_MID   : PAL.SPRUCE_WOOD_MID;
+    const woodLight = isPlayer ? PAL.WALNUT_LIGHT : PAL.SPRUCE_WOOD_LIGHT;
+    const woodGrain = isPlayer ? PAL.WALNUT_GRAIN : PAL.SPRUCE_WOOD_GRAIN;
 
     ctx.fillStyle = 'rgba(0, 40, 60, 0.35)';
     ctx.fillRect(sx - 6, sy + 4, 12, 4);
@@ -986,43 +1839,120 @@
     ctx.fillRect(sx - 5, sy - 7, 10, 14);
     ctx.fillRect(sx - 7, sy - 5, 14, 10);
 
-    ctx.fillStyle = '#4A525D';
+    ctx.fillStyle = woodDark;
     ctx.fillRect(sx - 4, sy - 6, 8, 12);
     ctx.fillRect(sx - 6, sy - 4, 12, 8);
 
-    ctx.fillStyle = '#7D8794';
+    ctx.fillStyle = woodMid;
+    ctx.fillRect(sx - 4, sy - 6, 7, 10);
+    ctx.fillRect(sx - 6, sy - 4, 11, 6);
+
+    ctx.fillStyle = woodLight;
     ctx.fillRect(sx - 4, sy - 5, 6, 4);
+    ctx.fillStyle = woodGrain;
+    ctx.fillRect(sx - 3, sy - 5, 3, 2);
+    ctx.fillRect(sx - 5, sy - 3, 2, 2);
 
-    ctx.fillStyle = team === 'PLAYER' ? PAL.GOLD : PAL.SEA_GREEN;
-    ctx.fillRect(sx - 6, sy - 1, 12, 2);
+    ctx.fillStyle = PAL.IRON_DARK;
+    ctx.fillRect(sx - 7, sy - 1, 14, 3);
+    ctx.fillStyle = PAL.IRON_MID;
+    ctx.fillRect(sx - 6, sy - 1, 12, 1);
+    ctx.fillStyle = PAL.IRON_RIVET;
+    ctx.fillRect(sx - 5, sy, 1, 1);
+    ctx.fillRect(sx,     sy, 1, 1);
+    ctx.fillRect(sx + 4, sy, 1, 1);
 
-    ctx.fillStyle = team === 'PLAYER' ? PAL.RED : PAL.OCEAN;
-    ctx.fillRect(sx - 3, sy - 3, 6, 6);
-    ctx.fillStyle = PAL.WHITE;
+    ctx.fillStyle = PAL.IRON_DARK;
+    ctx.fillRect(sx - 3, sy - 3, 6, 5);
+    ctx.fillStyle = PAL.IRON_MID;
+    ctx.fillRect(sx - 2, sy - 3, 4, 2);
+
+    ctx.fillStyle = PAL.IRON_RIVET;
     let hx = Math.round(Math.cos(spinAngle) * 2);
     let hy = Math.round(Math.sin(spinAngle) * 2);
-    ctx.fillRect(sx - 1 + hx, sy - 1 + hy, 2, 2);
+    ctx.fillRect(sx - 1 + hx, sy - 2 + hy, 2, 2);
   }
 
-  function drawSweeper(x, y, animTick) {
-    const sx = Math.round(x);
-    const sy = Math.round(y);
-    const sweepOffset = Math.sin(animTick * 0.9) * 5;
+  // --- TRIANGULAR CLASSIC STRAW WITCHES' CORNBROOM ---
+  function drawCornBroom(rockX, rockY, animTick) {
+    const rx = Math.round(rockX);
+    const ry = Math.round(rockY);
+
+    const phase = animTick * 1.45;
+    const sweepX = Math.round(Math.sin(phase) * 9);
+    const flopDir = Math.cos(phase) >= 0 ? 1 : -1;
+
+    const cx = rx + sweepX;
+    const neckY = ry - 20;
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
+    ctx.fillRect(cx - 8 - flopDir * 3, neckY + 11, 5, 1);
+    ctx.fillRect(cx + 3 - flopDir * 3, neckY + 10, 6, 1);
+
+    const handleTopX = cx + 7 + flopDir * 4;
+    const handleTopY = neckY - 14;
+    ctx.fillStyle = PAL.BLACK;
+    for (let s = 0; s <= 12; s++) {
+      let t = s / 12;
+      let hx = Math.round(cx + (handleTopX - cx) * t);
+      let hy = Math.round(neckY + (handleTopY - neckY) * t);
+      ctx.fillRect(hx - 1, hy - 1, 3, 3);
+    }
+    ctx.fillStyle = PAL.SPRUCE_WOOD_LIGHT;
+    for (let s = 0; s <= 12; s++) {
+      let t = s / 12;
+      let hx = Math.round(cx + (handleTopX - cx) * t);
+      let hy = Math.round(neckY + (handleTopY - neckY) * t);
+      ctx.fillRect(hx, hy, 1, 2);
+    }
+
+    const tiers = [
+      { dy: 0, w: 4,  shift: 0,           col: PAL.PRAIRIE_GOLD },
+      { dy: 2, w: 6,  shift: 0,           col: PAL.RED },
+      { dy: 3, w: 8,  shift: flopDir * 1, col: PAL.GOLD },
+      { dy: 5, w: 12, shift: flopDir * 1, col: PAL.PRAIRIE_GOLD },
+      { dy: 7, w: 16, shift: flopDir * 2, col: PAL.PRAIRIE_TAN },
+      { dy: 9, w: 20, shift: flopDir * 3, col: PAL.GOLD }
+    ];
 
     ctx.fillStyle = PAL.BLACK;
-    ctx.fillRect(sx - 4, sy - 12, 8, 14);
-    ctx.fillStyle = '#1A4B84';
-    ctx.fillRect(sx - 3, sy - 8, 6, 8);
-    ctx.fillStyle = PAL.RED;
-    ctx.fillRect(sx - 3, sy - 4, 6, 2);
-    ctx.fillRect(sx - 3, sy - 13, 6, 3);
-    ctx.fillStyle = PAL.SKIN;
-    ctx.fillRect(sx - 2, sy - 10, 4, 2);
+    tiers.forEach(t => {
+      let x0 = cx - Math.floor(t.w / 2) + t.shift;
+      ctx.fillRect(x0 - 1, neckY + t.dy - 1, t.w + 2, 3);
+    });
 
-    ctx.fillStyle = '#7B3F1D';
-    ctx.fillRect(sx - 10 + sweepOffset, sy - 6, 8, 2);
-    ctx.fillStyle = PAL.GOLD;
-    ctx.fillRect(sx - 14 + sweepOffset, sy - 4, 6, 4);
+    tiers.forEach(t => {
+      let x0 = cx - Math.floor(t.w / 2) + t.shift;
+      ctx.fillStyle = t.col;
+      ctx.fillRect(x0, neckY + t.dy, t.w, 2);
+    });
+
+    const baseShift = flopDir * 3;
+    ctx.fillStyle = PAL.PRAIRIE_BROWN;
+    ctx.fillRect(cx - 2 + flopDir, neckY + 4, 1, 6);
+    ctx.fillRect(cx + 2 + flopDir, neckY + 4, 1, 6);
+    ctx.fillRect(cx - 7 + baseShift, neckY + 10, 1, 2);
+    ctx.fillRect(cx - 3 + baseShift, neckY + 10, 1, 2);
+    ctx.fillRect(cx + 1 + baseShift, neckY + 10, 1, 2);
+    ctx.fillRect(cx + 5 + baseShift, neckY + 10, 1, 2);
+    ctx.fillRect(cx + 8 + baseShift, neckY + 10, 1, 2);
+  }
+
+  // --- DRAW OUTLINED PIXEL RING ---
+  function drawIcyOutlinedRing(cx, cy, r, lineColor, thickness = 2) {
+    ctx.fillStyle = lineColor;
+    const innerR = r - thickness;
+    for (let dy = -r; dy <= r; dy++) {
+      let outerDx = Math.floor(Math.sqrt(r * r - dy * dy));
+      if (Math.abs(dy) >= innerR) {
+        ctx.fillRect(cx - outerDx, cy + dy, outerDx * 2, 1);
+      } else {
+        let innerDx = Math.floor(Math.sqrt(innerR * innerR - dy * dy));
+        let span = Math.max(1, outerDx - innerDx);
+        ctx.fillRect(cx - outerDx, cy + dy, span, 1);
+        ctx.fillRect(cx + innerDx, cy + dy, span, 1);
+      }
+    }
   }
 
   // --- DRAW FROZEN RIVER RINK SHEET ---
@@ -1037,7 +1967,7 @@
     ctx.fillRect(0, 118, 52, WORLD_H - 118);
     ctx.fillRect(268, 118, 52, WORLD_H - 118);
 
-    ctx.fillStyle = PAL.BORDEAUX;
+    ctx.fillStyle = PAL.ICE_DARK;
     ctx.fillRect(50, 118, 3, WORLD_H - 118);
     ctx.fillRect(267, 118, 3, WORLD_H - 118);
 
@@ -1073,33 +2003,23 @@
       ctx.fillStyle = PAL.ICE_DARK;
     }
 
-    function drawPixelCircle(cx, cy, r, color) {
-      ctx.fillStyle = color;
-      for (let dy = -r; dy <= r; dy++) {
-        let dx = Math.floor(Math.sqrt(r * r - dy * dy));
-        ctx.fillRect(cx - dx, cy + dy, dx * 2, 1);
-      }
-    }
-    drawPixelCircle(HOUSE_X, HOUSE_Y, HOUSE_R, PAL.OCEAN);
-    drawPixelCircle(HOUSE_X, HOUSE_Y, 31, PAL.WHITE);
-    drawPixelCircle(HOUSE_X, HOUSE_Y, 16, PAL.RED);
-    drawPixelCircle(HOUSE_X, HOUSE_Y, 5, PAL.GOLD);
+    drawIcyOutlinedRing(HOUSE_X, HOUSE_Y, HOUSE_R, PAL.OCEAN, 3);
+    drawIcyOutlinedRing(HOUSE_X, HOUSE_Y, 72, PAL.ICE_DARK, 2);
+    drawIcyOutlinedRing(HOUSE_X, HOUSE_Y, 36, PAL.OCEAN, 2);
+    drawIcyOutlinedRing(HOUSE_X, HOUSE_Y, 10, PAL.ICE_DARK, 2);
+    ctx.fillStyle = PAL.OCEAN;
+    ctx.fillRect(HOUSE_X - 2, HOUSE_Y - 2, 4, 4);
 
-    ctx.fillStyle = 'rgba(14, 42, 30, 0.35)';
+    ctx.fillStyle = 'rgba(15, 111, 158, 0.35)';
     ctx.fillRect(HOUSE_X, 130, 1, WORLD_H - 150);
     ctx.fillRect(53, HOUSE_Y, 214, 1);
 
     ctx.fillStyle = '#4A220D';
     ctx.fillRect(50, BACK_Y - 3, 220, 3);
-    ctx.fillStyle = PAL.BORDEAUX;
+    ctx.fillStyle = PAL.OCEAN;
     ctx.fillRect(53, BACK_Y, 214, 2);
-    drawPixelText("END BOARD", 160, BACK_Y - 5, 5, PAL.BORDEAUX, 'center', false);
-
     ctx.fillRect(53, FAR_HOG_Y, 214, 3);
-    drawPixelText("FAR HOG LINE", 60, FAR_HOG_Y - 3, 5, PAL.BORDEAUX, 'left', false);
-
     ctx.fillRect(53, NEAR_HOG_Y, 214, 3);
-    drawPixelText("HOG LINE", 60, NEAR_HOG_Y - 3, 5, PAL.BORDEAUX, 'left', false);
 
     ctx.fillStyle = '#4A220D';
     ctx.fillRect(HACK_X - 14, HACK_Y + 4, 10, 5);
@@ -1108,7 +2028,7 @@
     if ((state === 'AIM' || state === 'POWER') && activeStone) {
       let previewSpd = (state === 'AIM') ? getReleaseSpeedFromPower(MARKER_BUTTON_PCT) : getReleaseSpeedFromPower(powerVal);
       let previewDist = predictStoppingDistance(previewSpd);
-      let isTakeoutSpd = previewSpd > 6.1;
+      let isTakeoutSpd = previewSpd > 6.35;
       let totalLateralBreak = spinDir * (isTakeoutSpd ? 4 : 12);
 
       const steps = 18;
@@ -1135,14 +2055,229 @@
       drawCurlingStone(activeStone.x, activeStone.y, activeStone.team, spinDir * 0.5, false);
     }
 
-    if (state === 'SLIDE' && activeStone && sweeperAnim > 0) {
-      drawSweeper(activeStone.x + 16, activeStone.y - 4, frame);
+    if (state === 'SLIDE' && activeStone && !activeStone.outOfBounds && broomTimer > 0) {
+      drawCornBroom(activeStone.x, activeStone.y, frame);
     }
 
     ctx.restore();
 
-    // Foreground Heavy Snow Gusts falling across the full-screen rink
     drawSnowLayer(2, VIEW_H - 44);
+  }
+
+  // --- BONSPIEL BRACKET & STANDINGS RENDERER (Also reused for Elimination Live Bracket Simulation) ---
+  function drawBonspielScreen(isSimulatingElim = false) {
+    const valleyY = Math.max(30, Math.floor(VIEW_H * 0.22));
+    ctx.fillStyle = '#0e2336';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    drawRedRiverValleyBackdrop(valleyY, Math.sin(frame * 0.008) * 10);
+    ctx.fillStyle = PAL.ICE_MID;
+    ctx.fillRect(0, valleyY + 116, VIEW_W, VIEW_H - (valleyY + 116));
+    drawSnowLayer(2, VIEW_H);
+
+    ctx.fillStyle = 'rgba(14, 42, 30, 0.90)';
+    ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    ctx.strokeStyle = PAL.GOLD;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(3, 3, VIEW_W - 6, VIEW_H - 6);
+
+    drawPixelText("FUR TRADE BONSPIEL", 160, 18, 10, PAL.GOLD, 'center');
+    let subTitle = isSimulatingElim
+      ? "SIMULATING REMAINING BRACKET..."
+      : `STAGE ${tourney.round + 1}/4: ${getRoundTitle(tourney.round)}`;
+    drawPixelText(subTitle, 160, 29, 6, PAL.SEA_GREEN, 'center');
+
+    ctx.fillStyle = bracketTab === 0 ? PAL.BORDEAUX : PAL.BLACK;
+    ctx.fillRect(10, 35, 146, 14);
+    ctx.strokeStyle = bracketTab === 0 ? PAL.GOLD : PAL.GRAY_DARK;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(10, 35, 146, 14);
+    drawPixelText("BRACKET", 83, 45, 6, bracketTab === 0 ? PAL.GOLD : PAL.GRAY_LIGHT, 'center');
+
+    ctx.fillStyle = bracketTab === 1 ? PAL.BORDEAUX : PAL.BLACK;
+    ctx.fillRect(164, 35, 146, 14);
+    ctx.strokeStyle = bracketTab === 1 ? PAL.GOLD : PAL.GRAY_DARK;
+    ctx.strokeRect(164, 35, 146, 14);
+    drawPixelText("STANDINGS (B)", 237, 45, 6, bracketTab === 1 ? PAL.GOLD : PAL.GRAY_LIGHT, 'center');
+
+    const bodyTop = 54;
+
+    if (bracketTab === 0 || isSimulatingElim) {
+      if (tourney.round === 0 && !isSimulatingElim) {
+        drawPixelText("ROUND ROBIN", 160, bodyTop + 11, 7, PAL.HIDE, 'center');
+
+        for (let i = 0; i < 4; i++) {
+          let m = tourney.rrPairings[i];
+          let tA = BONSPIEL_TEAMS[m.a];
+          let tB = BONSPIEL_TEAMS[m.b];
+          let my = bodyTop + 20 + i * 25;
+          let isPlayerMatch = (i === 0);
+
+          ctx.fillStyle = isPlayerMatch ? 'rgba(84, 14, 17, 0.90)' : 'rgba(17, 17, 17, 0.80)';
+          ctx.fillRect(10, my, 300, 21);
+          ctx.strokeStyle = isPlayerMatch ? PAL.GOLD : PAL.MUTED_GREEN;
+          ctx.strokeRect(10, my, 300, 21);
+
+          drawCompanyFlag(m.a, 15, my + 7);
+          drawPixelText(tA.short, 31, my + 14, 6, isPlayerMatch ? PAL.GOLD : PAL.WHITE);
+          drawPixelText("VS", 160, my + 14, 5, PAL.GRAY_LIGHT, 'center');
+          drawPixelText(tB.short, 289, my + 14, 6, tB.color, 'right');
+          drawCompanyFlag(m.b, 294, my + 7);
+        }
+      } else {
+        const qfW = 94;
+        const sfW = 96;
+        const fnW = 96;
+
+        drawPixelText("QUARTERS", 57, bodyTop + 7, 5, PAL.HIDE, 'center');
+        drawPixelText("SEMIS", 160, bodyTop + 7, 5, PAL.HIDE, 'center');
+        drawPixelText("FINAL", 263, bodyTop + 7, 5, PAL.GOLD, 'center');
+
+        for (let i = 0; i < 4; i++) {
+          let m = tourney.qfMatches[i];
+          let qy = bodyTop + 12 + i * 27;
+          let hasPlayer = (m.a === 0 || m.b === 0);
+          let isCurrent = (!isSimulatingElim && tourney.round === 1 && hasPlayer);
+
+          ctx.fillStyle = isCurrent ? 'rgba(84, 14, 17, 0.92)' : 'rgba(17, 17, 17, 0.85)';
+          ctx.fillRect(10, qy, qfW, 23);
+          ctx.strokeStyle = isCurrent ? PAL.GOLD : (hasPlayer ? PAL.SEA_GREEN : PAL.GRAY_DARK);
+          ctx.strokeRect(10, qy, qfW, 23);
+
+          let nameA = `#${m.seedA} ${BONSPIEL_TEAMS[m.a].short.slice(0, 8)}`;
+          let nameB = `#${m.seedB} ${BONSPIEL_TEAMS[m.b].short.slice(0, 8)}`;
+          let scA = m.scoreA !== null ? `${m.scoreA}` : '';
+          let scB = m.scoreB !== null ? `${m.scoreB}` : '';
+
+          drawPixelText(nameA, 13, qy + 9, 5, m.a === 0 ? PAL.GOLD : (m.winner === m.a ? PAL.LUSH_GREEN : PAL.WHITE), 'left', false);
+          drawPixelText(scA, 101, qy + 9, 5, PAL.GOLD, 'right', false);
+
+          drawPixelText(nameB, 13, qy + 19, 5, m.b === 0 ? PAL.GOLD : (m.winner === m.b ? PAL.LUSH_GREEN : PAL.WHITE), 'left', false);
+          drawPixelText(scB, 101, qy + 19, 5, PAL.GOLD, 'right', false);
+        }
+
+        for (let i = 0; i < 2; i++) {
+          let sy = bodyTop + 25 + i * 54;
+          let m = tourney.sfMatches[i] || null;
+          let hasPlayer = m && (m.a === 0 || m.b === 0);
+          let isCurrent = (!isSimulatingElim && tourney.round === 2 && hasPlayer);
+          let showSfScores = !isSimulatingElim || elimCut.simStage >= 1;
+
+          ctx.fillStyle = isCurrent ? 'rgba(84, 14, 17, 0.92)' : 'rgba(17, 17, 17, 0.85)';
+          ctx.fillRect(112, sy, sfW, 24);
+          ctx.strokeStyle = isCurrent ? PAL.GOLD : (hasPlayer ? PAL.SEA_GREEN : PAL.GRAY_DARK);
+          ctx.strokeRect(112, sy, sfW, 24);
+
+          if (m) {
+            let nA = BONSPIEL_TEAMS[m.a].short.slice(0, 9);
+            let nB = BONSPIEL_TEAMS[m.b].short.slice(0, 9);
+            drawPixelText(nA, 115, sy + 10, 5, m.a === 0 ? PAL.GOLD : (showSfScores && m.winner === m.a ? PAL.LUSH_GREEN : PAL.WHITE), 'left', false);
+            if (showSfScores && m.scoreA !== null) drawPixelText(`${m.scoreA}`, 205, sy + 10, 5, PAL.GOLD, 'right', false);
+
+            drawPixelText(nB, 115, sy + 20, 5, m.b === 0 ? PAL.GOLD : (showSfScores && m.winner === m.b ? PAL.LUSH_GREEN : PAL.WHITE), 'left', false);
+            if (showSfScores && m.scoreB !== null) drawPixelText(`${m.scoreB}`, 205, sy + 20, 5, PAL.GOLD, 'right', false);
+          } else {
+            drawPixelText(i === 0 ? "W(1v8)" : "W(2v7)", 115, sy + 10, 5, PAL.GRAY_LIGHT, 'left', false);
+            drawPixelText(i === 0 ? "W(4v5)" : "W(3v6)", 115, sy + 20, 5, PAL.GRAY_LIGHT, 'left', false);
+          }
+        }
+
+        const fy = bodyTop + 52;
+        const fm = tourney.finalMatch;
+        const isFinalCur = (!isSimulatingElim && tourney.round === 3 && fm);
+        const showFinalRow = fm && (!isSimulatingElim || elimCut.simStage >= 1);
+        const showFinalScores = fm && (!isSimulatingElim || elimCut.simStage >= 2);
+
+        ctx.fillStyle = isFinalCur ? 'rgba(84, 14, 17, 0.94)' : 'rgba(17, 17, 17, 0.85)';
+        ctx.fillRect(214, fy, fnW, 26);
+        ctx.strokeStyle = isFinalCur ? PAL.GOLD : PAL.MUTED_GREEN;
+        ctx.strokeRect(214, fy, fnW, 26);
+
+        if (showFinalRow) {
+          drawPixelText(BONSPIEL_TEAMS[fm.a].short.slice(0, 9), 217, fy + 10, 5, fm.a === 0 ? PAL.GOLD : (showFinalScores && fm.winner === fm.a ? PAL.LUSH_GREEN : PAL.WHITE), 'left', false);
+          if (showFinalScores && fm.scoreA !== null) drawPixelText(`${fm.scoreA}`, 307, fy + 10, 5, PAL.GOLD, 'right', false);
+
+          drawPixelText(BONSPIEL_TEAMS[fm.b].short.slice(0, 9), 217, fy + 21, 5, fm.b === 0 ? PAL.GOLD : (showFinalScores && fm.winner === fm.b ? PAL.LUSH_GREEN : PAL.WHITE), 'left', false);
+          if (showFinalScores && fm.scoreB !== null) drawPixelText(`${fm.scoreB}`, 307, fy + 21, 5, PAL.GOLD, 'right', false);
+        } else {
+          drawPixelText("W(SF1)", 217, fy + 10, 5, PAL.GRAY_LIGHT, 'left', false);
+          drawPixelText("W(SF2)", 217, fy + 21, 5, PAL.GRAY_LIGHT, 'left', false);
+        }
+      }
+    } else {
+      const colSeedX = 14;
+      const colFlagX = 36;
+      const colNameX = 52;
+      const colWlX   = 258;
+      const colDiffX = 304;
+
+      drawPixelText("SEED", colSeedX, bodyTop + 9, 5, PAL.GOLD, 'left', false);
+      drawPixelText("COMPANY", colNameX, bodyTop + 9, 5, PAL.GOLD, 'left', false);
+      drawPixelText("W-L", colWlX, bodyTop + 9, 5, PAL.GOLD, 'center', false);
+      drawPixelText("+/-", colDiffX, bodyTop + 9, 5, PAL.GOLD, 'right', false);
+
+      for (let i = 0; i < tourney.standings.length; i++) {
+        let st = tourney.standings[i];
+        let tm = BONSPIEL_TEAMS[st.teamId];
+        let ry = bodyTop + 14 + i * 13;
+        if (st.teamId === 0) {
+          ctx.fillStyle = 'rgba(84, 14, 17, 0.85)';
+          ctx.fillRect(10, ry - 2, 300, 12);
+        }
+        let diffStr = st.diff > 0 ? `+${st.diff}` : `${st.diff}`;
+        drawPixelText(`#${st.seed}`, colSeedX, ry + 7, 5, st.seed <= 4 ? PAL.LUSH_GREEN : PAL.ORANGE, 'left', false);
+        drawCompanyFlag(st.teamId, colFlagX, ry + 1);
+        drawPixelText(tm.name, colNameX, ry + 7, 5, st.teamId === 0 ? PAL.GOLD : PAL.WHITE, 'left', false);
+        drawPixelText(`${st.wins}-${st.losses}`, colWlX, ry + 7, 5, PAL.HIDE, 'center', false);
+        drawPixelText(diffStr, colDiffX, ry + 7, 5, st.diff >= 0 ? PAL.SEA_GREEN : PAL.RED, 'right', false);
+      }
+    }
+
+    const cardY = VIEW_H - 46;
+    ctx.fillStyle = 'rgba(17, 17, 17, 0.94)';
+    ctx.fillRect(8, cardY, VIEW_W - 16, 40);
+    ctx.strokeStyle = PAL.GOLD;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(8, cardY, VIEW_W - 16, 40);
+
+    if (isSimulatingElim) {
+      const champ = BONSPIEL_TEAMS[tourney.championId];
+      drawPixelText("TOURNAMENT IN PROGRESS...", 160, cardY + 15, 6, PAL.HIDE, 'center');
+      if (elimCut.simStage >= 2) {
+        drawCompanyFlag(champ.id, 16, cardY + 23);
+        drawPixelText(`WINNER: ${champ.name}`, 164, cardY + 29, 6, PAL.GOLD, 'center');
+      }
+    } else {
+      const opp = BONSPIEL_TEAMS[tourney.currentOpponentId];
+      drawCompanyFlag(opp.id, 16, cardY + 7);
+      drawPixelText(`NEXT OPP: ${opp.name}`, 164, cardY + 11, 6, PAL.WHITE, 'center');
+      drawPixelText(`STRATEGY: ${opp.style}`, 160, cardY + 22, 6, opp.color, 'center');
+      if (frame % 50 < 30) {
+        drawPixelText("PRESS 'A' TO PLAY MATCH (4 ENDS)", 160, cardY + 34, 6, PAL.GOLD, 'center');
+      }
+    }
+  }
+
+  // --- SHARED TITLE / FORT GARRY & FROZEN FORKS SCENE RENDERER ---
+  function drawFortGarryForksStage(sledBehindFort = null) {
+    const valleyY = Math.max(76, Math.floor(VIEW_H * 0.34));
+    const gentleSway = (state === 'TITLE') ? Math.sin(frame * 0.008) * 14 : 0;
+
+    ctx.fillStyle = '#0e2336';
+    ctx.fillRect(0, 0, VIEW_W, valleyY + 10);
+
+    drawRedRiverValleyBackdrop(valleyY, gentleSway, sledBehindFort);
+
+    const iceTop = valleyY + 116;
+    ctx.fillStyle = PAL.ICE_MID;
+    ctx.fillRect(0, iceTop, VIEW_W, VIEW_H - iceTop);
+    ctx.fillStyle = '#A8ECF4';
+    ctx.fillRect(36, iceTop, VIEW_W - 72, VIEW_H - iceTop);
+
+    ctx.fillStyle = PAL.WHITE;
+    ctx.fillRect(54, iceTop + 14, 28, 2);
+    ctx.fillRect(218, iceTop + 26, 32, 2);
+
+    return { valleyY, iceTop };
   }
 
   // --- MAIN RENDER LOOP ---
@@ -1150,23 +2285,7 @@
     ctx.clearRect(0, 0, VIEW_W, VIEW_H);
 
     if (state === 'TITLE') {
-      const valleyY = Math.max(76, Math.floor(VIEW_H * 0.34));
-      const gentleSway = Math.sin(frame * 0.008) * 14;
-
-      ctx.fillStyle = '#0e2336';
-      ctx.fillRect(0, 0, VIEW_W, valleyY + 10);
-
-      drawRedRiverValleyBackdrop(valleyY, gentleSway);
-
-      const iceTop = valleyY + 116;
-      ctx.fillStyle = PAL.ICE_MID;
-      ctx.fillRect(0, iceTop, VIEW_W, VIEW_H - iceTop);
-      ctx.fillStyle = '#A8ECF4';
-      ctx.fillRect(36, iceTop, VIEW_W - 72, VIEW_H - iceTop);
-
-      ctx.fillStyle = PAL.WHITE;
-      ctx.fillRect(54, iceTop + 14, 28, 2);
-      ctx.fillRect(218, iceTop + 26, 32, 2);
+      const { valleyY, iceTop } = drawFortGarryForksStage();
 
       drawSnowLayer(2, VIEW_H);
 
@@ -1181,60 +2300,150 @@
       ctx.strokeRect(16, bannerY, 288, 66);
 
       drawPixelText("LA GLACE ROUGE", 160, bannerY + 26, 16, PAL.GOLD, 'center');
-      drawPixelText("RED RIVER CURLING AT THE FORKS", 160, bannerY + 42, 6, PAL.HIDE, 'center');
+      drawPixelText("FUR TRADE BONSPIEL AT THE FORKS", 160, bannerY + 42, 6, PAL.HIDE, 'center');
       if (frame % 50 < 30) {
-        drawPixelText("PRESS 'A' TO STEP ONTO THE ICE", 160, bannerY + 58, 7, PAL.SEA_GREEN, 'center');
+        drawPixelText("PRESS 'A' TO ENTER BONSPIEL", 160, bannerY + 58, 7, PAL.SEA_GREEN, 'center');
       }
     }
-    else if (state === 'RINK_SELECT') {
-      const valleyY = Math.max(40, Math.floor(VIEW_H * 0.25));
-      ctx.fillStyle = '#0e2336';
-      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-      drawRedRiverValleyBackdrop(valleyY, Math.sin(frame * 0.008) * 10);
-      ctx.fillStyle = PAL.ICE_MID;
-      ctx.fillRect(0, valleyY + 116, VIEW_W, VIEW_H - (valleyY + 116));
-      drawSnowLayer(2, VIEW_H);
+    else if (state === 'INTRO_CUTSCENE') {
+      // Determine if an arriving dog sled should render behind Upper Fort Garry
+      let activeSled = null;
+      if (introCut.step === 2 && introCut.sledIndex < 7) {
+        activeSled = { teamId: introCut.sledIndex + 1, x: introCut.sledX, facingLeft: true, hasCup: false };
+      } else if (introCut.step === 4) {
+        activeSled = { teamId: 0, x: introCut.freetraderX, facingLeft: true, hasCup: false };
+      }
 
-      ctx.fillStyle = 'rgba(14, 42, 30, 0.86)';
-      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
-      ctx.strokeStyle = PAL.HIDE; ctx.lineWidth = 2;
-      ctx.strokeRect(4, 4, VIEW_W - 8, VIEW_H - 8);
+      const { valleyY, iceTop } = drawFortGarryForksStage(activeSled);
 
-      const topY = Math.max(24, Math.floor((VIEW_H - 210) * 0.4));
-      drawPixelText("SELECT FROZEN RINK", 160, topY, 11, PAL.GOLD, 'center');
-      drawPixelText("WINTER 1850 • RED RIVER VALLEY", 160, topY + 13, 6, PAL.SEA_GREEN, 'center');
+      // Curling rocks waiting on the frozen river
+      const stoneY = Math.min(VIEW_H - 22, iceTop + 22);
+      drawCurlingStone(122, stoneY, 'PLAYER', 0.2, false);
+      drawCurlingStone(198, stoneY, 'AI', -0.2, false);
 
-      for (let i = 0; i < RINKS.length; i++) {
-        const r = RINKS[i];
-        const y = topY + 24 + i * 54;
-        const isSel = (i === selectedRinkIdx);
-        const isOpen = (r.status === 'OPEN');
-
-        ctx.fillStyle = isSel ? 'rgba(84, 14, 17, 0.92)' : 'rgba(17, 17, 17, 0.82)';
-        ctx.fillRect(16, y, 288, 46);
-        ctx.strokeStyle = isSel ? PAL.GOLD : (isOpen ? PAL.SEA_GREEN : PAL.GRAY_DARK);
-        ctx.lineWidth = isSel ? 2 : 1;
-        ctx.strokeRect(16, y, 288, 46);
-
-        if (isSel) {
-          drawPixelText(">", 24, y + 27, 10, PAL.GOLD);
-        }
-
-        drawPixelText(r.name, 40, y + 18, 9, isOpen ? PAL.WHITE : PAL.GRAY_LIGHT);
-        drawPixelText(r.sub, 40, y + 30, 5, isOpen ? PAL.HIDE : PAL.GRAY_DARK);
-
-        if (isOpen) {
-          drawPixelText("3 ENDS • 4 ROCKS • OPEN ICE", 40, y + 40, 5, PAL.LUSH_GREEN);
-          drawPixelText("PLAY", 294, y + 27, 8, PAL.GOLD, 'right');
-        } else {
-          drawPixelText("COMING SOON", 294, y + 27, 7, PAL.ORANGE, 'right');
+      // Gov'ner George Simpson (Stands at Fort gate during dialogue, walks down to rocks on step 7/8)
+      if (introCut.simpsonVisible) {
+        const simpY = valleyY + introCut.simpsonY;
+        drawGovernorSimpson(introCut.simpsonX, simpY, introCut.cupRevealed);
+        if (introCut.cupRevealed) {
+          drawRedRiverCup(158, stoneY - 12);
         }
       }
 
-      drawPixelText("UP/DOWN: RINK   A: START MATCH", 160, VIEW_H - 14, 6, PAL.WHITE, 'center');
+      drawSnowLayer(2, VIEW_H);
+
+      // Step 0: Fading out Title Card
+      if (introCut.step === 0 && introCut.titleAlpha > 0) {
+        ctx.save();
+        ctx.globalAlpha = introCut.titleAlpha;
+        const bannerY = Math.max(12, Math.floor(valleyY * 0.16));
+        ctx.fillStyle = 'rgba(14, 42, 30, 0.92)';
+        ctx.fillRect(16, bannerY, 288, 66);
+        ctx.strokeStyle = PAL.GOLD; ctx.lineWidth = 2;
+        ctx.strokeRect(16, bannerY, 288, 66);
+        drawPixelText("LA GLACE ROUGE", 160, bannerY + 26, 16, PAL.GOLD, 'center');
+        drawPixelText("FUR TRADE BONSPIEL AT THE FORKS", 160, bannerY + 42, 6, PAL.HIDE, 'center');
+        ctx.restore();
+      }
+
+      // Gov'ner George Simpson Post Text Boxes above the Fort
+      const postBoxY = Math.max(8, valleyY - 22);
+      if (introCut.step === 1) {
+        drawWrappedDialogueBox(
+          "GOV'NER GEORGE SIMPSON",
+          "The frosty chill sits heavy on the people of the Red River Settlement. I think the Scottish game of curling will lift the spirits, I hearby call a tourna...err I mean a Bonspiel at the frozen forks of the Red and Assiniboine Rivers. All Registered companies welcome. Reward & Bragging rights for Winning Company",
+          postBoxY,
+          true
+        );
+      } else if (introCut.step === 3) {
+        drawWrappedDialogueBox(
+          "GOV'NER GEORGE SIMPSON",
+          "1, 2, 3, 4, 5, 6..and 7. Still one team short of a bracket",
+          postBoxY,
+          true
+        );
+      } else if (introCut.step === 5) {
+        drawWrappedDialogueBox(
+          "GOV'NER GEORGE SIMPSON",
+          "Freetraders are NOT a company. Humph....",
+          postBoxY,
+          true
+        );
+      } else if (introCut.step === 6) {
+        drawWrappedDialogueBox(
+          "GOV'NER GEORGE SIMPSON",
+          "I guess we have no other choice",
+          postBoxY,
+          true
+        );
+      } else if (introCut.step === 8) {
+        drawWrappedDialogueBox(
+          "GOV'NER GEORGE SIMPSON",
+          "I present the Red River Cup, Let the Bonspiel Begin",
+          postBoxY,
+          true
+        );
+      }
+
+      // Step 9: Fade to black for 1 second before opening Bonspiel Bracket
+      if (introCut.step === 9 && introCut.blackAlpha > 0) {
+        ctx.fillStyle = `rgba(0, 0, 0, ${introCut.blackAlpha})`;
+        ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+      }
+    }
+    else if (state === 'WIN_CUTSCENE') {
+      // Fort Garry & Frozen Forks Celebration Scene with Gov'ner Simpson & Winning Team's Dog Sled + Silver Cup
+      const { valleyY, iceTop } = drawFortGarryForksStage();
+      const champTeam = BONSPIEL_TEAMS[winCut.teamId] || BONSPIEL_TEAMS[0];
+
+      // Gov'ner Simpson standing proudly on the frozen river bank
+      drawGovernorSimpson(114, valleyY + 114, false);
+
+      // Winning Company's Dog Sled standing on the frozen Forks with the Silver Red River Cup in the sled!
+      drawDogSledTeam(176, iceTop + 12, winCut.teamId, false, true);
+
+      drawSnowLayer(2, VIEW_H);
+
+      // Bonspiel Champion Card Overlay
+      if (winCut.showCard) {
+        const cardY = Math.max(10, Math.floor(valleyY * 0.14));
+        ctx.fillStyle = 'rgba(14, 42, 30, 0.95)';
+        ctx.fillRect(16, cardY, 288, 74);
+        ctx.strokeStyle = PAL.GOLD;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(16, cardY, 288, 74);
+
+        drawPixelText("BONSPIEL CHAMPIONS", 160, cardY + 20, 10, PAL.GOLD, 'center');
+        drawCompanyFlag(champTeam.id, 34, cardY + 32);
+        drawPixelText(champTeam.name, 166, cardY + 39, 8, champTeam.color, 'center');
+        drawPixelText("WINNERS OF THE RED RIVER CUP", 160, cardY + 52, 5, PAL.HIDE, 'center');
+
+        if (frame % 50 < 30) {
+          drawPixelText("PRESS 'A' FOR TITLE SCREEN", 160, cardY + 66, 6, PAL.SEA_GREEN, 'center');
+        }
+      }
+    }
+    else if (state === 'ELIM_CUTSCENE') {
+      if (elimCut.step === 0) {
+        // Freetrader dog sled & flag leaves Fort Garry scene, travelling off the right side of the screen
+        const sledObj = { teamId: 0, x: elimCut.sledX, facingLeft: false, hasCup: false };
+        const { iceTop } = drawFortGarryForksStage(sledObj);
+        const stoneY = Math.min(VIEW_H - 22, iceTop + 22);
+        drawCurlingStone(122, stoneY, 'PLAYER', 0, false);
+        drawCurlingStone(198, stoneY, 'AI', 0, false);
+        drawSnowLayer(2, VIEW_H);
+      } else {
+        // Live-simulated bracket filling out the remaining tournament before cutting to the Champion scene
+        drawBonspielScreen(true);
+      }
+    }
+    else if (state === 'BRACKET') {
+      drawBonspielScreen(false);
     }
     else {
       drawFrozenRink();
+
+      const opp = BONSPIEL_TEAMS[tourney.currentOpponentId];
 
       // --- TOP SCOREBOARD HUD ---
       ctx.fillStyle = 'rgba(17, 17, 17, 0.92)';
@@ -1242,19 +2451,31 @@
       ctx.fillStyle = PAL.GOLD;
       ctx.fillRect(0, 24, VIEW_W, 2);
 
-      drawPixelText(`YOU:${playerTotalScore}`, 8, 15, 7, PAL.GOLD);
+      // Player Side (Left)
+      drawCompanyFlag(0, 5, 8);
+      drawPixelText(`YOU:${playerTotalScore}`, 20, 15, 6, PAL.GOLD);
+      if (lastStoneTeam === 'PLAYER') {
+        drawMiniCornBroomIcon(59, 6);
+      }
       for (let i = 0; i < stonesPerTeam; i++) {
-        ctx.fillStyle = i < (stonesPerTeam - playerStonesThrown) ? PAL.RED : PAL.GRAY_DARK;
-        ctx.fillRect(66 + i * 8, 9, 6, 6);
+        ctx.fillStyle = i < (stonesPerTeam - playerStonesThrown) ? PAL.WALNUT_GRAIN : PAL.GRAY_DARK;
+        ctx.fillRect(71 + i * 6, 9, 4, 6);
       }
 
-      drawPixelText(`END ${currentEnd}/${totalEnds}`, 160, 15, 7, PAL.WHITE, 'center');
+      // Center End Counter
+      let endHeader = isExtraEnd ? "EXTRA END" : `END ${currentEnd}/${totalEnds}`;
+      drawPixelText(endHeader, 160, 15, 6, PAL.WHITE, 'center');
 
+      // Opponent Side (Right)
       for (let i = 0; i < stonesPerTeam; i++) {
-        ctx.fillStyle = i < (stonesPerTeam - aiStonesThrown) ? PAL.SEA_GREEN : PAL.GRAY_DARK;
-        ctx.fillRect(216 + i * 8, 9, 6, 6);
+        ctx.fillStyle = i < (stonesPerTeam - aiStonesThrown) ? PAL.SPRUCE_WOOD_GRAIN : PAL.GRAY_DARK;
+        ctx.fillRect(211 + i * 6, 9, 4, 6);
       }
-      drawPixelText(`HBC:${aiTotalScore}`, 312, 15, 7, PAL.SEA_GREEN, 'right');
+      if (lastStoneTeam === 'AI') {
+        drawMiniCornBroomIcon(238, 6);
+      }
+      drawPixelText(`${opp.short.slice(0, 5)}:${aiTotalScore}`, 299, 15, 6, opp.color, 'right');
+      drawCompanyFlag(opp.id, 303, 8);
 
       // --- FULL-WIDTH BOTTOM-SET HUD & DOWN-RINK WEIGHT BAR ---
       const hudTop = VIEW_H - 44;
@@ -1349,50 +2570,81 @@
       }
 
       if (state === 'END_SUMMARY') {
-        const modalY = Math.floor((VIEW_H - 114) / 2);
+        const modalY = Math.floor((VIEW_H - 122) / 2);
         ctx.fillStyle = 'rgba(14, 42, 30, 0.94)';
-        ctx.fillRect(28, modalY, 264, 114);
+        ctx.fillRect(24, modalY, 272, 122);
         ctx.strokeStyle = PAL.GOLD; ctx.lineWidth = 2;
-        ctx.strokeRect(28, modalY, 264, 114);
+        ctx.strokeRect(24, modalY, 272, 122);
 
-        drawPixelText(`END ${currentEnd} COMPLETE`, 160, modalY + 22, 9, PAL.GOLD, 'center');
+        let endTitle = isExtraEnd ? "EXTRA END COMPLETE" : `END ${currentEnd} COMPLETE`;
+        drawPixelText(endTitle, 160, modalY + 20, 9, PAL.GOLD, 'center');
 
         if (lastEndWinner === 'PLAYER') {
-          drawPixelText(`YOU SCORE +${lastEndPoints} PT${lastEndPoints > 1 ? 'S' : ''}!`, 160, modalY + 46, 8, PAL.LUSH_GREEN, 'center');
+          drawPixelText(`FREETRADERS +${lastEndPoints} PT${lastEndPoints > 1 ? 'S' : ''}!`, 160, modalY + 42, 7, PAL.LUSH_GREEN, 'center');
         } else if (lastEndWinner === 'AI') {
-          drawPixelText(`OFFICER SCORES +${lastEndPoints}!`, 160, modalY + 46, 8, PAL.RED, 'center');
+          drawPixelText(`${opp.short} +${lastEndPoints} PT${lastEndPoints > 1 ? 'S' : ''}!`, 160, modalY + 42, 7, PAL.RED, 'center');
         } else {
-          drawPixelText("BLANK END (0 PTS)", 160, modalY + 46, 8, PAL.HIDE, 'center');
+          drawPixelText("BLANK END (0 PTS)", 160, modalY + 42, 8, PAL.HIDE, 'center');
         }
 
-        drawPixelText(`YOU ${playerTotalScore}  -  ${aiTotalScore} HBC`, 160, modalY + 70, 8, PAL.WHITE, 'center');
+        drawPixelText(`YOU ${playerTotalScore}  -  ${aiTotalScore} ${opp.short}`, 160, modalY + 64, 7, PAL.WHITE, 'center');
+
+        const nextLastHolder = lastStoneTeam === 'PLAYER' ? 'FREETRADERS' : opp.short;
+        drawPixelText(`LAST STONE NEXT: ${nextLastHolder}`, 160, modalY + 84, 5, PAL.SEA_GREEN, 'center');
 
         if (frame % 50 < 30) {
-          drawPixelText("PRESS 'A' TO CONTINUE", 160, modalY + 98, 7, PAL.GOLD, 'center');
+          let nextPrompt = (currentEnd >= totalEnds && playerTotalScore === aiTotalScore)
+            ? "TIED! PRESS 'A' FOR EXTRA END"
+            : "PRESS 'A' TO CONTINUE";
+          drawPixelText(nextPrompt, 160, modalY + 108, 6, PAL.GOLD, 'center');
         }
       }
 
       if (state === 'MATCH_OVER') {
-        const modalY = Math.floor((VIEW_H - 134) / 2);
+        const modalY = Math.floor((VIEW_H - 142) / 2);
         ctx.fillStyle = 'rgba(14, 42, 30, 0.96)';
-        ctx.fillRect(22, modalY, 276, 134);
+        ctx.fillRect(18, modalY, 284, 142);
         ctx.strokeStyle = PAL.GOLD; ctx.lineWidth = 2;
-        ctx.strokeRect(22, modalY, 276, 134);
+        ctx.strokeRect(18, modalY, 284, 142);
 
-        drawPixelText("MATCH AT THE FORKS", 160, modalY + 24, 8, PAL.HIDE, 'center');
+        const prevRoundTitle = tourney.playerEliminated
+          ? getRoundTitle(tourney.round)
+          : (tourney.round === 4 ? 'CHAMPIONSHIP FINAL' : getRoundTitle(tourney.round - 1));
+
+        drawPixelText(prevRoundTitle, 160, modalY + 22, 8, PAL.HIDE, 'center');
+
         if (playerTotalScore > aiTotalScore) {
-          drawPixelText("VICTORY ON THE ICE!", 160, modalY + 48, 10, PAL.SEA_GREEN, 'center');
-        } else if (aiTotalScore > playerTotalScore) {
-          drawPixelText("OFFICERS TAKE THE MATCH", 160, modalY + 48, 8, PAL.RED, 'center');
+          drawPixelText("MATCH VICTORY!", 160, modalY + 46, 10, PAL.SEA_GREEN, 'center');
+          let advanceMsg = tourney.round === 4
+            ? "CHAMPIONSHIP FINAL SCORECARD"
+            : (tourney.round === 1 ? `SEEDED #${tourney.playerSeed} INTO QUARTERS` : `ADVANCING TO ${getRoundTitle(tourney.round)}`);
+          drawPixelText(advanceMsg, 160, modalY + 66, 6, PAL.LUSH_GREEN, 'center');
         } else {
-          drawPixelText("HONOURABLE DRAW!", 160, modalY + 48, 10, PAL.GOLD, 'center');
+          drawPixelText("DEFEATED ON THE ICE", 160, modalY + 46, 9, PAL.RED, 'center');
+          let lossMsg = tourney.playerEliminated
+            ? "ELIMINATED FROM BONSPIEL"
+            : `SEEDED #${tourney.playerSeed} (BOTTOM BRACKET)`;
+          drawPixelText(lossMsg, 160, modalY + 66, 6, PAL.ORANGE, 'center');
         }
 
-        drawPixelText(`FINAL: YOU ${playerTotalScore} - ${aiTotalScore} HBC`, 160, modalY + 76, 8, PAL.WHITE, 'center');
+        drawPixelText(`FINAL: YOU ${playerTotalScore} - ${aiTotalScore} ${opp.short}`, 160, modalY + 92, 7, PAL.WHITE, 'center');
 
         if (frame % 50 < 30) {
-          drawPixelText("PRESS 'A' FOR RINK SELECT", 160, modalY + 112, 7, PAL.GOLD, 'center');
+          let continuePrompt = (tourney.round === 4 || tourney.playerEliminated)
+            ? "PRESS 'A' TO CONTINUE"
+            : "PRESS 'A' FOR BRACKET";
+          drawPixelText(continuePrompt, 160, modalY + 122, 7, PAL.GOLD, 'center');
         }
+      }
+
+      if (isPaused) {
+        const pauseY = Math.floor((VIEW_H - 60) / 2);
+        ctx.fillStyle = 'rgba(14, 42, 30, 0.94)';
+        ctx.fillRect(48, pauseY, 224, 60);
+        ctx.strokeStyle = PAL.GOLD; ctx.lineWidth = 2;
+        ctx.strokeRect(48, pauseY, 224, 60);
+        drawPixelText("GAME PAUSED", 160, pauseY + 26, 10, PAL.GOLD, 'center');
+        drawPixelText("PRESS ESC / START TO RESUME", 160, pauseY + 46, 5, PAL.HIDE, 'center');
       }
     }
   }
@@ -1428,6 +2680,32 @@
     else if (cmd === 'BUTTON_A') handleA();
     else if (cmd === 'BUTTON_B') handleB();
   });
+
+  // === TEMPORARY DEV KEYBOARD MAP (REMOVE BEFORE CABINET DEPLOY) ===
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowUp')    { e.preventDefault(); handleDpadPulse('UP'); }
+    if (e.key === 'ArrowDown')  { e.preventDefault(); handleDpadPulse('DOWN'); }
+    if (e.key === 'ArrowLeft')  { e.preventDefault(); handleDpadPulse('LEFT'); }
+    if (e.key === 'ArrowRight') { e.preventDefault(); handleDpadPulse('RIGHT'); }
+    if (e.key === 'z' || e.key === 'Z') { e.preventDefault(); handleB(); }
+    if (e.key === 'x' || e.key === 'X') { e.preventDefault(); handleA(); }
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (state === 'TITLE') {
+        handleA();
+      } else {
+        isPaused = !isPaused;
+        clearAllInputs();
+      }
+    }
+  });
+  window.addEventListener('keyup', (e) => {
+    if (e.key === 'ArrowUp')    dpadExpiry.UP = 0;
+    if (e.key === 'ArrowDown')  dpadExpiry.DOWN = 0;
+    if (e.key === 'ArrowLeft')  dpadExpiry.LEFT = 0;
+    if (e.key === 'ArrowRight') dpadExpiry.RIGHT = 0;
+  });
+  // === END TEMPORARY DEV KEYBOARD MAP ===
 
   loop();
 </script>
