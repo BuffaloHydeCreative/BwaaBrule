@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>Le Grand Portage</title>
+<title>Le Grand Portage — 10-Stage Methye Portage</title>
 <style>
   * {
     box-sizing: border-box;
@@ -578,7 +578,7 @@ const ERMINE_CHASE_TRACK = {
 };
 
 function scheduleNextStep() {
-  if (!audioCtx || (state !== 'PLAYING' && state !== 'CUTSCENE')) return;
+  if (!audioCtx || (state !== 'PLAYING' && state !== 'CUTSCENE' && state !== 'WORLD_MAP' && state !== 'STAGE_CLEAR')) return;
 
   if (paused) {
     stepTimeout = setTimeout(scheduleNextStep, 100);
@@ -600,21 +600,21 @@ function scheduleNextStep() {
   const trk = STAGE_TRACKS[currentTrackIndex] || STAGE_TRACKS[0];
   const stepDur = 60 / trk.bpm / 4;
   const s = currentStep % trk.steps;
-  const cutSceneScale = (state === 'CUTSCENE') ? 0.55 : 1.0;
+  const scale = (state === 'CUTSCENE') ? 0.55 : (state === 'WORLD_MAP' || state === 'STAGE_CLEAR' ? 0.72 : 1.0);
 
   const lNote = trk.lead[s];
   const aNote = trk.ans[s];
   const bNote = trk.bass[s];
   const dHit = trk.drum[s];
 
-  if (lNote) playVoice(lNote, trk.leadVoice, stepDur * 1.4, 0.042 * cutSceneScale);
-  if (aNote) playVoice(aNote, trk.ansVoice, stepDur * 1.3, 0.036 * cutSceneScale);
-  if (bNote) playBass(bNote, stepDur * 1.6, 0.21 * cutSceneScale, !!trk.pizzicato);
+  if (lNote) playVoice(lNote, trk.leadVoice, stepDur * 1.4, 0.042 * scale);
+  if (aNote) playVoice(aNote, trk.ansVoice, stepDur * 1.3, 0.036 * scale);
+  if (bNote) playBass(bNote, stepDur * 1.6, 0.21 * scale, !!trk.pizzicato);
 
-  if (dHit === 'C') playCreeDrum(94, 0.20, 0.23 * cutSceneScale);
-  else if (dHit === 'P') playPerc('PADDLE', 0.065 * cutSceneScale);
-  else if (dHit === 'W') playPerc('WOODBLOCK', 0.065 * cutSceneScale);
-  else if (dHit === 'L') playPerc('CLAP', 0.065 * cutSceneScale);
+  if (dHit === 'C') playCreeDrum(94, 0.20, 0.23 * scale);
+  else if (dHit === 'P') playPerc('PADDLE', 0.065 * scale);
+  else if (dHit === 'W') playPerc('WOODBLOCK', 0.065 * scale);
+  else if (dHit === 'L') playPerc('CLAP', 0.065 * scale);
 
   currentStep = (currentStep + 1) % trk.steps;
   stepTimeout = setTimeout(scheduleNextStep, stepDur * 1000);
@@ -672,6 +672,27 @@ function sfxPickup() {
   if (!audioCtx) return;
   playTone(329.63, 'square', 0.06, 0.06);
   setTimeout(() => playTone(493.88, 'square', 0.09, 0.06), 55);
+}
+
+function sfxLoadCanoe() {
+  if (!audioCtx) return;
+  playCreeDrum(105, 0.12, 0.16);
+  playPerc('WOODBLOCK', 0.07);
+}
+
+function sfxShockFreeze() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  for (let i = 0; i < 4; i++) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'square';
+    osc.frequency.setValueAtTime(i % 2 === 0 ? 110 : 220, now + i * 0.06);
+    gain.gain.setValueAtTime(0.09, now + i * 0.06);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.06 + 0.055);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(now + i * 0.06); osc.stop(now + i * 0.06 + 0.06);
+  }
 }
 
 function sfxHit() {
@@ -925,7 +946,16 @@ const PAL = {
   MID_PORC_QUILL: '#aba596',
   MID_PECK_BODY: '#282c33',
   MID_PECK_WHITE: '#c7ccc4',
-  MID_PECK_CREST: '#a63a3a'
+  MID_PECK_CREST: '#a63a3a',
+
+  PARCH_BG: '#e6d3a7',
+  PARCH_LIGHT: '#f2e4c4',
+  PARCH_SHADE: '#ccb482',
+  PARCH_EDGE: '#9e814f',
+  PARCH_INK: '#422c18',
+  PARCH_INK_SOFT: '#735334',
+  MAP_NODE_LOCKED: '#7d858c',
+  MAP_NODE_LOCKED_HI: '#a6aeb5'
 };
 
 const BIOMES = [
@@ -1433,7 +1463,7 @@ const STAGE_CATALOG = [
 function buildLevel(stageNum) {
   const def = STAGE_CATALOG[Math.max(0, Math.min(STAGE_CATALOG.length - 1, stageNum - 1))];
   const startPadX = 18;
-  const endPadX = def.worldW - 165;
+  const endPadX = def.worldW - 180;
 
   const creeks = (def.creeks || []).map((c) => ({
     x: c.x,
@@ -1513,16 +1543,40 @@ function getGroundSlope(x) {
 }
 
 // ============================================================================
-// GAME STATE, CUTSCENE STATE & BALE HEALTH MECHANIC
+// GAME STATE, CUTSCENE, OVERWORLD MAP & DITHER TRANSITIONS
 // ============================================================================
-let state = 'TITLE'; // TITLE, CUTSCENE, PLAYING, STAGE_CLEAR, VICTORY, GAMEOVER
+let state = 'TITLE'; // TITLE, CUTSCENE, PLAYING, STAGE_CLEAR, WORLD_MAP, VICTORY, GAMEOVER
 let paused = false;
 let stage = 1;
+let completedStages = 0;
 let frame = 0;
 let stateTimer = 0;
 let lvl = null;
 let camX = 0;
 let camY = 0;
+let shakeY = 0;
+
+// Canoe-loading checkpoint cutscene state
+let canoeLoadedCount = 0;
+
+// Overworld Map animation state (4-second progress animation)
+let mapFromIdx = 0;
+let mapToIdx = 1;
+let mapTimer = 0;
+const MAP_DURATION = 240;
+
+// Ordered Bayer Pixel-Dither Screen Transition
+let ditherTransition = null;
+const DITHER_FRAMES = 36;
+
+function startDitherTransition(onMidpoint, duration = DITHER_FRAMES) {
+  ditherTransition = {
+    mode: 'OUT',
+    timer: 0,
+    duration,
+    onMidpoint
+  };
+}
 
 // Cutscene dialogue state
 let cutsceneLineIdx = 0;
@@ -1546,7 +1600,8 @@ const player = {
   ducking: false,
   carrying: false,
   animTick: 0,
-  hurtTimer: 0
+  hurtTimer: 0,
+  shockTimer: 0 // Ground-tremor shock freeze (max 0.5s = 26 frames)
 };
 
 const keys = {
@@ -1570,11 +1625,13 @@ function setupStageWorld(num) {
   lvl = buildLevel(stage);
   balesAtStart = 3;
   carriedBaleHp = 2;
+  canoeLoadedCount = 0;
   droppedBale = null;
   shatteredBaleAnim = null;
   ermine = null;
   ravens = [];
   fallingRocks = [];
+  shakeY = 0;
   initMidLayerAnimals();
 
   player.x = lvl.startPadX + 58;
@@ -1587,6 +1644,7 @@ function setupStageWorld(num) {
   player.carrying = false;
   player.animTick = 0;
   player.hurtTimer = 0;
+  player.shockTimer = 0;
 
   camX = 0;
   camY = Math.max(0, Math.min(lvl.worldH - VIEW_H, player.y - VIEW_H * 0.62));
@@ -1614,17 +1672,14 @@ function advanceCutsceneDialogue() {
   const lines = lvl.cutscene.lines;
   const fullLine = lines[cutsceneLineIdx] || '';
   if (cutsceneCharCount < fullLine.length) {
-    // Fast-forward current sentence reveal
     cutsceneCharCount = fullLine.length;
     sfxTalkBlip(260);
   } else if (cutsceneLineIdx < lines.length - 1) {
-    // Next sentence
     cutsceneLineIdx++;
     cutsceneCharCount = 0;
     cutsceneTick = 0;
     sfxTalkBlip(290);
   } else {
-    // Finished all 3 sentences -> launch level!
     beginGameplayFromCutscene();
   }
 }
@@ -1660,6 +1715,7 @@ function checkTotalBaleDefeat() {
 function hitPlayer(source = 'DEFAULT', safeBankX = null) {
   if (player.hurtTimer > 0 || state !== 'PLAYING' || !lvl) return;
   player.hurtTimer = 70;
+  player.shockTimer = 0;
 
   if (safeBankX !== null) {
     player.x = safeBankX;
@@ -1752,6 +1808,19 @@ function updateGame() {
   if (paused) return;
   frame++;
 
+  if (shakeY > 0) shakeY = Math.max(0, shakeY - 0.35);
+
+  if (ditherTransition) {
+    ditherTransition.timer++;
+    if (ditherTransition.mode === 'OUT' && ditherTransition.timer >= ditherTransition.duration) {
+      if (ditherTransition.onMidpoint) ditherTransition.onMidpoint();
+      ditherTransition.mode = 'IN';
+      ditherTransition.timer = 0;
+    } else if (ditherTransition.mode === 'IN' && ditherTransition.timer >= ditherTransition.duration) {
+      ditherTransition = null;
+    }
+  }
+
   if (state === 'CUTSCENE') {
     cutsceneTick++;
     if (lvl && lvl.cutscene) {
@@ -1762,7 +1831,6 @@ function updateGame() {
         if (cutsceneCharCount > fullLine.length) cutsceneCharCount = fullLine.length;
       }
     }
-    // Gentle mid-layer wildlife movement behind the cutscene
     for (const a of midAnimals) {
       a.x += a.vx;
       if (a.x < a.minX) { a.x = a.minX; a.vx = Math.abs(a.vx); }
@@ -1777,11 +1845,57 @@ function updateGame() {
     if (shatteredBaleAnim.timer <= 0) shatteredBaleAnim = null;
   }
 
+  // End-of-Level Cutscene: All 3 voyageurs pack the landing crates into the canoe
+  // while slowly dither-transitioning to the mock overworld map
   if (state === 'STAGE_CLEAR') {
     stateTimer++;
-    if (stateTimer > 150) {
-      if (stage < STAGE_CATALOG.length) enterCutscene(stage + 1);
-      else state = 'VICTORY';
+    // Smoothly frame the end landing & canoe
+    const targetCamX = Math.max(0, Math.min(lvl.worldW - VIEW_W, lvl.endPadX - 45));
+    const targetCamY = Math.max(0, Math.min(lvl.worldH - VIEW_H, getGroundY(lvl.endPadX + 40) - VIEW_H * 0.72));
+    camX += (targetCamX - camX) * 0.12;
+    camY += (targetCamY - camY) * 0.12;
+
+    // Choreographed crate loading beats (bales disappear from stack & appear inside canoe)
+    if (stateTimer === 32 || stateTimer === 64 || stateTimer === 96 || stateTimer === 128) {
+      if (canoeLoadedCount < 4) {
+        canoeLoadedCount++;
+        sfxLoadCanoe();
+      }
+    }
+
+    // Begin slow pixel-dither transition to the overworld map while crew finishes loading
+    if (stateTimer === 86 && !ditherTransition) {
+      completedStages = Math.max(completedStages, stage);
+      const finishedIdx = stage - 1;
+      const nextIdx = (stage < STAGE_CATALOG.length) ? stage : 9;
+      startDitherTransition(() => {
+        mapFromIdx = finishedIdx;
+        mapToIdx = nextIdx;
+        mapTimer = 0;
+        state = 'WORLD_MAP';
+      }, 68); // Slow 68-frame ordered pixel dither
+    }
+    return;
+  }
+
+  // 4-second Mock Overworld Map Animation -> Dither Transition to Pre-Level Cutscene
+  if (state === 'WORLD_MAP') {
+    if (!ditherTransition) {
+      mapTimer++;
+      if (mapTimer === 170) sfxPickup();
+      if (mapTimer >= MAP_DURATION) {
+        if (completedStages >= STAGE_CATALOG.length) {
+          startDitherTransition(() => {
+            stopMusic();
+            state = 'VICTORY';
+          }, 42);
+        } else {
+          const nextStageNum = mapToIdx + 1;
+          startDitherTransition(() => {
+            enterCutscene(nextStageNum);
+          }, 42);
+        }
+      }
     }
     return;
   }
@@ -1790,19 +1904,24 @@ function updateGame() {
   if (!lvl) enterCutscene(stage || 1);
 
   if (player.hurtTimer > 0) player.hurtTimer--;
+  if (player.shockTimer > 0) player.shockTimer--;
 
+  const isShocked = (player.shockTimer > 0);
   const bFresh = keys.b && !keys.bPrev;
-  if (bFresh && player.onGround) {
+  if (!isShocked && bFresh && player.onGround) {
     tryPickupBale();
   }
-  player.ducking = keys.b && player.onGround;
+  player.ducking = !isShocked && keys.b && player.onGround;
 
   const slope = getGroundSlope(player.x + player.w / 2);
   const onSteepDownhill = lvl.downhillMomentum && slope > 0.08 && player.onGround;
   const moveSpd = (player.carrying ? 1.02 : 1.68) + (onSteepDownhill ? 0.34 : 0);
   const friction = onSteepDownhill ? 0.90 : 0.65;
 
-  if (player.ducking) {
+  if (isShocked) {
+    // Frozen in place during the brief ground-shock stun
+    player.vx = 0;
+  } else if (player.ducking) {
     player.vx *= friction;
     if (Math.abs(player.vx) < 0.05) player.vx = 0;
   } else if (keys.left) {
@@ -1821,7 +1940,7 @@ function updateGame() {
   if (player.x < 8) player.x = 8;
   if (player.x > lvl.worldW - 24) player.x = lvl.worldW - 24;
 
-  if (keys.a && !keys.aPrev && player.onGround && !player.ducking) {
+  if (!isShocked && keys.a && !keys.aPrev && player.onGround && !player.ducking) {
     player.vy = player.carrying ? -3.85 : -4.25;
     player.onGround = false;
     sfxJump();
@@ -1857,7 +1976,7 @@ function updateGame() {
     }
   }
 
-  if (player.onGround && Math.abs(player.vx) > 0.15) player.animTick++;
+  if (!isShocked && player.onGround && Math.abs(player.vx) > 0.15) player.animTick++;
   else if (player.onGround) player.animTick = 0;
 
   keys.aPrev = keys.a;
@@ -1996,7 +2115,7 @@ function updateGame() {
     }
   }
 
-  // 5. On-Screen Sabé / Sasquatch Spawns + Dynamic Telegraph Cue
+  // 5. On-Screen Sabé / Sasquatch Spawns + Dynamic Telegraph Cue + Ground-Shock Stun
   const sabeList = lvl.sabebosses || [];
   for (const s of sabeList) {
     const sx = Math.floor(s.worldX - camX * 0.44);
@@ -2061,6 +2180,21 @@ function updateGame() {
         rk.y = rk.targetY - 18;
         rk.phase = 'DITHER';
         sfxThwomp();
+        shakeY = 3.5;
+
+        // Check direct hit vs near-miss ground-shock freeze
+        const directHit = (pRight > rk.targetX - 8 && pLeft < rk.targetX + 8 && pBot > rk.y + 2 && pTop < rk.y + 18);
+        if (directHit) {
+          hitPlayer('SABE_ROCK');
+        } else if (player.onGround && player.hurtTimer <= 0 && Math.abs((player.x + 7) - rk.targetX) < 135) {
+          // Missed the player, so the ground impact sends a 0.43s (26 frames) shock freeze!
+          player.shockTimer = 26;
+          player.vx = 0;
+          player.ducking = false;
+          sfxShockFreeze();
+        }
+      } else if (pRight > rk.targetX - 8 && pLeft < rk.targetX + 8 && pBot > rk.y + 2 && pTop < rk.y + 18) {
+        hitPlayer('SABE_ROCK');
       }
       if (droppedBale &&
           rk.targetX + 8 > droppedBale.x && rk.targetX - 8 < droppedBale.x + 13 &&
@@ -2073,9 +2207,6 @@ function updateGame() {
           ermine.vx = -0.95;
         }
         checkTotalBaleDefeat();
-      }
-      if (pRight > rk.targetX - 8 && pLeft < rk.targetX + 8 && pBot > rk.y + 2 && pTop < rk.y + 18) {
-        hitPlayer('SABE_ROCK');
       }
     } else if (rk.phase === 'DITHER') {
       rk.ditherTimer--;
@@ -2159,10 +2290,16 @@ function updateGame() {
     }
   }
 
-  // End Level Landing
+  // End Level Landing -> All 3 Voyageurs pack crates into the canoe!
   if (player.carrying && player.x >= lvl.endPadX) {
-    stopMusic();
     sfxStageClear();
+    player.carrying = false;
+    player.ducking = false;
+    player.shockTimer = 0;
+    player.vx = 0;
+    player.vy = 0;
+    player.animTick = 0;
+    canoeLoadedCount = 1; // Player's delivered bale is loaded first
     state = 'STAGE_CLEAR';
     stateTimer = 0;
   }
@@ -2556,34 +2693,126 @@ function drawStartLanding() {
 function drawEndLanding() {
   const ex = Math.floor(lvl.endPadX - camX);
   const ey = Math.floor(getGroundY(lvl.endPadX + 40) - camY);
-  if (ex > VIEW_W + 40 || ex < -140) return;
+  if (ex > VIEW_W + 40 || ex < -200) return;
 
-  drawCargoBale(ex + 18, ey - 10, 2);
-  drawCargoBale(ex + 33, ey - 10, 2);
-  drawCargoBale(ex + 48, ey - 10, 2);
-  drawCargoBale(ex + 25, ey - 20, 2);
-  drawCargoBale(ex + 40, ey - 20, 2);
+  const isLoading = (state === 'STAGE_CLEAR');
 
-  drawCrewMember(ex + 68, ey - 21, PAL.TUQUE_HI);
-  drawCrewMember(ex + 88, ey - 21, PAL.SASH_BLUE);
+  // Landing cargo bale stack (crates get moved into the waiting canoe during STAGE_CLEAR!)
+  const stackPositions = [
+    { ox: 12, oy: -10 },
+    { ox: 27, oy: -10 },
+    { ox: 42, oy: -10 },
+    { ox: 19, oy: -20 },
+    { ox: 34, oy: -20 }
+  ];
+  const remainingOnDock = isLoading ? Math.max(1, 5 - canoeLoadedCount) : 5;
+  for (let i = 0; i < remainingOnDock; i++) {
+    drawCargoBale(ex + stackPositions[i].ox, ey + stackPositions[i].oy, 2);
+  }
 
-  drawPxRect(ex + 106, ey - 34, 4, 34, PAL.INK);
-  drawPxRect(ex + 107, ey - 33, 2, 33, PAL.PACK_HI);
+  // Waiting Upright Birchbark Freight Canoe at the end-landing waterway
+  const canoeX = ex + 104;
+  const canoeY = ey - 10;
+  // Water channel lapping against the dock
+  drawPxRect(canoeX - 6, ey - 1, 68, 5, PAL.WATER_DEEP);
+  drawPxRect(canoeX - 4, ey - 1, 64, 2, PAL.WATER_MID);
+  const rip = Math.floor(frame / 10) % 6;
+  drawPxRect(canoeX + 4 + rip, ey, 14, 1, PAL.WATER_HI);
+  drawPxRect(canoeX + 34 - rip, ey + 2, 12, 1, PAL.WATER_HI);
+
+  // Loaded crates sitting visibly inside the freight canoe
+  for (let c = 0; c < canoeLoadedCount; c++) {
+    drawCargoBale(canoeX + 10 + c * 10, canoeY - 4 - (c % 2) * 2, 2);
+  }
+
+  // Birchbark Freight Canoe Hull (upright bow & stern)
+  drawPxRect(canoeX - 1, canoeY - 5, 58, 14, PAL.INK);
+  drawPxRect(canoeX, canoeY - 4, 4, 10, PAL.CANOE_DK);
+  drawPxRect(canoeX + 52, canoeY - 4, 4, 10, PAL.CANOE_DK);
+  drawPxRect(canoeX + 2, canoeY, 52, 8, PAL.CANOE_MID);
+  drawPxRect(canoeX + 4, canoeY + 1, 48, 3, PAL.CANOE_HI);
+  drawPxRect(canoeX + 6, canoeY + 6, 44, 2, PAL.CANOE_DK);
+  drawPxRect(canoeX + 2, canoeY, 52, 2, PAL.CANOE_DK); // Gunwale trim
+
+  // HBC Brigade Flag Pole on dock edge
+  drawPxRect(ex + 97, ey - 32, 4, 32, PAL.INK);
+  drawPxRect(ex + 98, ey - 31, 2, 31, PAL.PACK_HI);
   const wave = Math.floor(frame / 10) % 2;
-  drawPxRect(ex + 109, ey - 33 + wave, 16, 10, PAL.INK);
-  drawPxRect(ex + 110, ey - 32 + wave, 14, 8, PAL.SASH_RED);
-  drawPxRect(ex + 113, ey - 30 + wave, 8, 3, PAL.SASH_GOLD);
+  drawPxRect(ex + 100, ey - 31 + wave, 14, 8, PAL.INK);
+  drawPxRect(ex + 101, ey - 30 + wave, 12, 6, PAL.SASH_RED);
+  drawPxRect(ex + 104, ey - 28 + wave, 6, 2, PAL.SASH_GOLD);
+
+  if (isLoading) {
+    // Choreographed 3-Voyageur Canoe-Loading Cutscene Animation!
+    // 1. Player (Michel Dumas) walks from stack to canoe carrying a bale & heaves it aboard
+    const pCycle = (stateTimer % 36) / 36;
+    const pWalkX = ex + 46 + Math.round(Math.sin(pCycle * Math.PI) * 34);
+    const pCarrying = (pCycle < 0.72);
+    const pStep = Math.floor(stateTimer / 5) % 4;
+    drawAnimatedPacker(pWalkX, ey - 22, PAL.TUQUE_HI, PAL.TUQUE_DK, PAL.SASH_RED, pCarrying, pStep, 1);
+
+    // 2. Fellow Voyageur #1 (Blue Tuque) relays crates mid-dock toward the canoe
+    const v1Cycle = ((stateTimer + 14) % 36) / 36;
+    const v1WalkX = ex + 60 + Math.round(Math.sin(v1Cycle * Math.PI) * 30);
+    const v1Carrying = (v1Cycle < 0.72);
+    const v1Step = Math.floor((stateTimer + 4) / 5) % 4;
+    drawAnimatedPacker(v1WalkX, ey - 22, PAL.GUIDE_HAT_HI, PAL.GUIDE_HAT_DK, PAL.SASH_BLUE, v1Carrying, v1Step, 1);
+
+    // 3. Fellow Voyageur #2 (Gold/Red Tuque) stands beside the canoe gunwale stowing crates aboard
+    const stowBend = (Math.floor(stateTimer / 8) % 2 === 0) ? 3 : 0;
+    drawAnimatedPacker(ex + 88, ey - 22 + stowBend, PAL.SASH_GOLD, PAL.PACK_DK, PAL.SASH_RED, stowBend === 0, 0, 1);
+  } else {
+    // Waiting HBC Crew before checkpoint is reached
+    drawAnimatedPacker(ex + 62, ey - 22, PAL.GUIDE_HAT_HI, PAL.GUIDE_HAT_DK, PAL.SASH_BLUE, false, 0, -1);
+    drawAnimatedPacker(ex + 82, ey - 22, PAL.SASH_GOLD, PAL.PACK_DK, PAL.SASH_RED, false, 0, -1);
+  }
 }
 
-function drawCrewMember(x, y, hatCol) {
-  drawPxRect(x, y - 1, 11, 22, PAL.INK);
-  drawPxRect(x + 2, y + 14, 3, 6, PAL.PANTS_DK);
-  drawPxRect(x + 6, y + 14, 3, 6, PAL.PANTS_HI);
-  drawPxRect(x + 1, y + 7, 9, 8, PAL.CAPOTE_HI);
-  drawPxRect(x + 1, y + 11, 9, 2, PAL.SASH_RED);
-  drawPxRect(x + 2, y + 2, 7, 5, PAL.SKIN_HI);
-  drawPxRect(x + 2, y + 4, 1, 1, PAL.INK);
-  drawPxRect(x + 1, y, 9, 3, hatCol);
+function drawAnimatedPacker(x, y, hatHi, hatDk, sashCol, carryingCrate, stepFrame, facing) {
+  ctx.save();
+  ctx.translate(x + 6, y);
+  if (facing < 0) ctx.scale(-1, 1);
+
+  const bob = (stepFrame > 0 && stepFrame % 2 === 0) ? -1 : 0;
+
+  // Outline & Legs/Moccasins
+  drawPxRect(-6, -1 + bob, 12, 23 - bob, PAL.INK);
+  const legOff = (stepFrame === 1) ? -2 : (stepFrame === 3 ? 2 : 0);
+  drawPxRect(-4 + legOff, 15, 3, 6, PAL.PANTS_DK);
+  drawPxRect(1 - legOff, 15, 3, 6, PAL.PANTS_HI);
+  drawPxRect(-5 + legOff, 20, 4, 2, PAL.PACK_DK);
+  drawPxRect(0 - legOff, 20, 4, 2, PAL.PACK_MID);
+
+  // Shaded White Wool Capote & Sash
+  drawPxRect(-5, 8 + bob, 10, 8, PAL.CAPOTE_MID);
+  drawPxRect(-4, 8 + bob, 7, 5, PAL.CAPOTE_HI);
+  drawPxRect(-5, 14 + bob, 10, 2, PAL.CAPOTE_SH);
+  drawPxRect(-5, 12 + bob, 10, 2, sashCol);
+  drawPxRect(-2, 12 + bob, 4, 1, PAL.SASH_GOLD);
+  drawPxRect(-5, 13 + bob, 2, 6, sashCol);
+
+  // Head & Beard
+  drawPxRect(-4, 3 + bob, 8, 5, PAL.SKIN_HI);
+  drawPxRect(-4, 6 + bob, 8, 2, PAL.SKIN_SH);
+  drawPxRect(2, 4 + bob, 1, 1, PAL.INK);
+  drawPxRect(-1, 7 + bob, 5, 2, PAL.PACK_DK);
+
+  // Knit Tuque
+  drawPxRect(-5, 0 + bob, 10, 3, hatHi);
+  drawPxRect(-5, 2 + bob, 10, 1, hatDk);
+  drawPxRect(-7, 1 + bob, 2, 3, hatDk);
+
+  if (carryingCrate) {
+    // Arms lifted holding a cargo crate in front to load into the canoe!
+    drawPxRect(2, 6 + bob, 5, 4, PAL.CAPOTE_HI);
+    drawPxRect(6, 6 + bob, 2, 3, PAL.SKIN_HI);
+    drawCargoBale(4, 1 + bob, 2);
+  } else {
+    drawPxRect(-1, 9 + bob, 3, 5, PAL.CAPOTE_HI);
+    drawPxRect(0, 13 + bob, 2, 2, PAL.SKIN_HI);
+  }
+
+  ctx.restore();
 }
 
 function drawGopher(g) {
@@ -2769,18 +2998,33 @@ function drawFallingRocks() {
 }
 
 function drawVoyageur() {
+  // During STAGE_CLEAR, the player is animated inside drawEndLanding() loading the canoe
+  if (state === 'STAGE_CLEAR') return;
   if (player.hurtTimer > 0 && Math.floor(player.hurtTimer / 4) % 2 === 0) return;
 
-  const px = Math.floor(player.x - camX);
+  const isShocked = (player.shockTimer > 0);
+  const shockJitter = isShocked ? ((frame % 2 === 0) ? -2 : 2) : 0;
+  const px = Math.floor(player.x - camX + shockJitter);
   const py = Math.floor(player.y - camY);
   const animFrame = Math.floor(player.animTick / 7);
-  const bob = (player.onGround && animFrame > 0 && !player.ducking) ? (animFrame % 2 === 0 ? -1 : 0) : 0;
+  const bob = (!isShocked && player.onGround && animFrame > 0 && !player.ducking) ? (animFrame % 2 === 0 ? -1 : 0) : 0;
 
   ctx.save();
   ctx.translate(px + 7, py);
   if (player.facing < 0) ctx.scale(-1, 1);
 
   const duckY = player.ducking ? 7 : 0;
+
+  // Ground-shock electric/seismic aura when frozen by a near-miss Sabé boulder
+  if (isShocked) {
+    const boltCol = (frame % 4 < 2) ? PAL.SASH_GOLD : PAL.CAPOTE_HI;
+    drawPxRect(-11, 16, 5, 2, boltCol);
+    drawPxRect(-13, 13, 3, 3, boltCol);
+    drawPxRect(7, 16, 5, 2, boltCol);
+    drawPxRect(10, 13, 3, 3, boltCol);
+    drawPxRect(-7, 2, 2, 3, boltCol);
+    drawPxRect(6, 2, 2, 3, boltCol);
+  }
 
   if (player.carrying) {
     const dmg = (carriedBaleHp === 1);
@@ -2795,7 +3039,13 @@ function drawVoyageur() {
     }
   }
 
-  if (player.ducking) {
+  if (isShocked) {
+    // Stiffened shocked stance
+    drawPxRect(-5, 14, 5, 7, PAL.INK);
+    drawPxRect(-4, 15, 3, 5, PAL.PANTS_DK);
+    drawPxRect(1, 14, 5, 7, PAL.INK);
+    drawPxRect(2, 15, 3, 5, PAL.PANTS_HI);
+  } else if (player.ducking) {
     drawPxRect(-5, 16, 11, 5, PAL.INK);
     drawPxRect(-4, 17, 9, 3, PAL.PANTS_HI);
   } else if (!player.onGround) {
@@ -2825,7 +3075,7 @@ function drawVoyageur() {
   drawPxRect(-2, 12 + bob + duckY, 5, 1, PAL.SASH_GOLD);
   drawPxRect(2, 13 + bob + duckY, 3, 1, PAL.SASH_BLUE);
 
-  const sway = (animFrame > 0 && !player.ducking) ? (animFrame % 2 === 0 ? -1 : 0) : 0;
+  const sway = (animFrame > 0 && !player.ducking && !isShocked) ? (animFrame % 2 === 0 ? -1 : 0) : 0;
   const tailLen = player.ducking ? 4 : 7;
   drawPxRect(-5 + sway, 13 + bob + duckY, 4, tailLen + 1, PAL.INK);
   drawPxRect(-4 + sway, 13 + bob + duckY, 2, tailLen, PAL.SASH_RED);
@@ -2837,17 +3087,206 @@ function drawVoyageur() {
 
   drawPxRect(-3, 2 + bob + duckY, 10, 7, PAL.INK);
   drawPxRect(-2, 3 + bob + duckY, 8, 5, PAL.SKIN_HI);
-  drawPxRect(3, 3 + bob + duckY, 2, 3, PAL.CAPOTE_HI);
-  drawPxRect(4, 4 + bob + duckY, 1, 2, PAL.INK);
+  if (isShocked) {
+    // Wide shocked eyes!
+    drawPxRect(2, 3 + bob + duckY, 3, 3, PAL.CAPOTE_HI);
+    drawPxRect(3, 4 + bob + duckY, 1, 1, PAL.RAVEN_EYE);
+  } else {
+    drawPxRect(3, 3 + bob + duckY, 2, 3, PAL.CAPOTE_HI);
+    drawPxRect(4, 4 + bob + duckY, 1, 2, PAL.INK);
+  }
   drawPxRect(0, 7 + bob + duckY, 6, 2, PAL.PACK_DK);
 
-  drawPxRect(-4, -1 + bob + duckY, 11, 5, PAL.INK);
-  drawPxRect(-3, 0 + bob + duckY, 9, 3, PAL.TUQUE_MID);
-  drawPxRect(-2, 0 + bob + duckY, 7, 2, PAL.TUQUE_HI);
-  drawPxRect(-6, 1 + bob + duckY, 3, 4, PAL.INK);
-  drawPxRect(-5, 2 + bob + duckY, 2, 2, PAL.TUQUE_DK);
+  // Tuque tail stands up straight during shock!
+  const tuqueLift = isShocked ? -2 : 0;
+  drawPxRect(-4, -1 + bob + duckY + tuqueLift, 11, 5, PAL.INK);
+  drawPxRect(-3, 0 + bob + duckY + tuqueLift, 9, 3, PAL.TUQUE_MID);
+  drawPxRect(-2, 0 + bob + duckY + tuqueLift, 7, 2, PAL.TUQUE_HI);
+  drawPxRect(-6, (isShocked ? -2 : 1) + bob + duckY, 3, 4, PAL.INK);
+  drawPxRect(-5, (isShocked ? -1 : 2) + bob + duckY, 2, 2, PAL.TUQUE_DK);
 
   ctx.restore();
+}
+
+// ============================================================================
+// MOCK OVERWORLD MAP (10 CIRCULAR NODES ALONG STRAIGHT DASHED TRAIL, NO LABELS)
+// ============================================================================
+function drawMapTreeSpruce(x, y, dark = false) {
+  drawPxRect(x + 2, y + 6, 2, 3, PAL.PARCH_INK);
+  drawPxRect(x + 2, y, 2, 2, dark ? '#163829' : '#2d6e43');
+  drawPxRect(x + 1, y + 2, 4, 2, dark ? '#1f4a36' : '#3e8c52');
+  drawPxRect(x, y + 4, 6, 2, dark ? '#163829' : '#2d6e43');
+}
+
+function drawMapPine(x, y) {
+  drawPxRect(x + 2, y + 5, 2, 4, PAL.PARCH_INK);
+  drawPxRect(x, y, 6, 3, '#33753b');
+  drawPxRect(x + 1, y + 3, 4, 2, '#24572c');
+}
+
+function drawWorldMap() {
+  drawPxRect(0, 0, VIEW_W, VIEW_H, PAL.PARCH_BG);
+  drawPxRect(6, 6, VIEW_W - 12, VIEW_H - 12, PAL.PARCH_LIGHT);
+  drawPxRect(6, 6, VIEW_W - 12, 8, PAL.PARCH_SHADE);
+  drawPxRect(6, VIEW_H - 14, VIEW_W - 12, 8, PAL.PARCH_SHADE);
+
+  ctx.strokeStyle = PAL.PARCH_INK;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(6, 6, VIEW_W - 12, VIEW_H - 12);
+  ctx.strokeStyle = PAL.PARCH_INK_SOFT;
+  ctx.lineWidth = 1;
+  ctx.strokeRect(10, 10, VIEW_W - 20, VIEW_H - 20);
+
+  for (let gx = 44; gx < VIEW_W - 24; gx += 44) {
+    drawPxRect(gx, 11, 1, VIEW_H - 22, 'rgba(115, 83, 52, 0.16)');
+  }
+  for (let gy = 40; gy < VIEW_H - 24; gy += 40) {
+    drawPxRect(11, gy, VIEW_W - 22, 1, 'rgba(115, 83, 52, 0.16)');
+  }
+
+  // Compass Rose in top-right corner
+  const crX = VIEW_W - 30;
+  const crY = 28;
+  drawPxRect(crX - 1, crY - 10, 2, 20, PAL.PARCH_INK);
+  drawPxRect(crX - 10, crY - 1, 20, 2, PAL.PARCH_INK);
+  drawPxRect(crX - 4, crY - 4, 8, 8, PAL.PARCH_INK);
+  drawPxRect(crX - 3, crY - 3, 6, 6, PAL.SASH_GOLD);
+  drawPxRect(crX - 1, crY - 10, 2, 5, PAL.SASH_RED);
+
+  const leftMargin = 24;
+  const rightMargin = VIEW_W - 26;
+  const trailY = 128;
+  const stepX = (rightMargin - leftMargin) / 9;
+  const nodeXs = [];
+  for (let i = 0; i < 10; i++) {
+    nodeXs.push(Math.round(leftMargin + i * stepX));
+  }
+
+  // Node 1 (Queue de La Loche): Muddy lakeshore launch + tiny birchbark canoe on left water
+  drawPxRect(11, trailY - 36, 20, 74, PAL.WATER_DEEP);
+  drawPxRect(27, trailY - 36, 4, 74, PAL.WATER_MID);
+  drawPxRect(31, trailY - 36, 5, 74, PAL.DIRT_MID);
+  drawPxRect(14, trailY - 18, 11, 3, PAL.CANOE_HI);
+  drawPxRect(15, trailY - 16, 9, 2, PAL.CANOE_DK);
+
+  // Node 2 (Petit Vieux): Low mossy boulders & hand-drawn spruce trees
+  drawMapTreeSpruce(nodeXs[1] - 6, trailY - 26, false);
+  drawMapTreeSpruce(nodeXs[1] + 2, trailY + 14, false);
+  drawPxRect(nodeXs[1] - 5, trailY + 10, 6, 4, PAL.ROCK_MID);
+  drawPxRect(nodeXs[1] - 4, trailY + 10, 4, 2, PAL.GRASS_MID);
+
+  // Node 3 (Fontaine de Sable): Golden sand dunes & sparse scrub brush
+  drawPxRect(nodeXs[2] - 11, trailY - 24, 22, 10, PAL.SAND_HI);
+  drawPxRect(nodeXs[2] - 7, trailY - 27, 14, 4, PAL.SAND_MID);
+  drawPxRect(nodeXs[2] - 9, trailY + 12, 18, 8, PAL.SAND_HI);
+  drawPxRect(nodeXs[2] + 3, trailY + 10, 3, 2, PAL.GRASS_MID);
+
+  // Node 4 (La Vieille): Tangled dark pine hollow crossed by winding blue creek tributary
+  drawMapTreeSpruce(nodeXs[3] - 8, trailY - 28, true);
+  drawMapTreeSpruce(nodeXs[3] + 2, trailY - 24, true);
+  drawMapTreeSpruce(nodeXs[3] - 6, trailY + 14, true);
+  drawPxRect(nodeXs[3] - 2, trailY - 34, 4, 26, PAL.WATER_MID);
+  drawPxRect(nodeXs[3] + 1, trailY + 8, 4, 28, PAL.WATER_MID);
+
+  // Node 5 (Cyprès ou Bonhomme): Dense cluster of jack pine trees
+  drawMapPine(nodeXs[4] - 9, trailY - 26);
+  drawMapPine(nodeXs[4] - 1, trailY - 29);
+  drawMapPine(nodeXs[4] + 5, trailY - 23);
+  drawMapPine(nodeXs[4] - 7, trailY + 13);
+  drawMapPine(nodeXs[4] + 2, trailY + 15);
+
+  // Node 6 (Lac Rendezvous): Halfway lakeside clearing with supply cache & campfire
+  drawPxRect(nodeXs[5] - 11, trailY - 34, 22, 14, PAL.WATER_DEEP);
+  drawPxRect(nodeXs[5] - 9, trailY - 32, 18, 10, PAL.WATER_MID);
+  drawPxRect(nodeXs[5] - 9, trailY + 11, 7, 5, PAL.PACK_HI);
+  drawPxRect(nodeXs[5] - 6, trailY + 11, 1, 5, PAL.ROPE);
+  drawPxRect(nodeXs[5] + 3, trailY + 13, 4, 3, PAL.SASH_RED);
+  drawPxRect(nodeXs[5] + 4, trailY + 11 + (frame % 4 < 2 ? 0 : 1), 2, 3, PAL.SASH_GOLD);
+
+  // Node 7 (Cyprès ou Le Vieux): Deep shadowed old-growth timber with rocky outcrops
+  drawMapTreeSpruce(nodeXs[6] - 8, trailY - 28, true);
+  drawMapTreeSpruce(nodeXs[6] + 1, trailY - 26, true);
+  drawPxRect(nodeXs[6] - 7, trailY + 12, 8, 6, PAL.ROCK_DK);
+  drawPxRect(nodeXs[6] - 5, trailY + 12, 5, 3, PAL.ROCK_HI);
+
+  // Node 8 (La Crête): High cliff ridge overlooking wide blue river valley
+  drawPxRect(nodeXs[7] - 10, trailY - 24, 20, 12, PAL.ROCK_MID);
+  drawPxRect(nodeXs[7] - 8, trailY - 26, 16, 4, PAL.ROCK_HI);
+  drawPxRect(nodeXs[7] - 10, trailY + 12, 20, 3, PAL.PARCH_INK);
+
+  // Node 9 (Descente de la Crête): Steep switchback slope descending from the ridge
+  drawPxRect(nodeXs[8] - 8, trailY - 22, 14, 2, PAL.PARCH_INK_SOFT);
+  drawPxRect(nodeXs[8] - 4, trailY - 18, 12, 2, PAL.PARCH_INK_SOFT);
+  drawPxRect(nodeXs[8] - 8, trailY - 14, 14, 2, PAL.PARCH_INK_SOFT);
+  drawMapTreeSpruce(nodeXs[8] - 3, trailY + 13, false);
+
+  // Node 10 (La Prairie): Lush green river meadow ending at wooden dock on Clearwater River
+  drawPxRect(nodeXs[9] - 10, trailY - 26, 16, 62, PAL.GRASS_MID);
+  drawPxRect(VIEW_W - 22, trailY - 36, 11, 74, PAL.WATER_DEEP);
+  drawPxRect(VIEW_W - 22, trailY - 36, 3, 74, PAL.WATER_MID);
+  drawPxRect(VIEW_W - 25, trailY - 2, 10, 5, PAL.PACK_DK);
+  drawPxRect(VIEW_W - 24, trailY - 1, 8, 3, PAL.PACK_HI);
+
+  // Straight-line dotted ink trail connecting all 10 nodes
+  for (let x = nodeXs[0]; x <= nodeXs[9]; x += 6) {
+    drawPxRect(x, trailY - 1, 3, 2, PAL.PARCH_INK);
+  }
+
+  // 10 Distinct Circular Level Nodes
+  const travelProgress = Math.min(1.0, Math.max(0.0, (mapTimer - 24) / 140));
+  const settled = (mapTimer >= 164);
+
+  for (let i = 0; i < 10; i++) {
+    const nx = nodeXs[i];
+    const isCompleted = (i < completedStages) && (i !== mapToIdx || settled || mapFromIdx === mapToIdx);
+    const fillCol = isCompleted ? PAL.SASH_GOLD : PAL.MAP_NODE_LOCKED;
+    const hiCol = isCompleted ? PAL.CAPOTE_HI : PAL.MAP_NODE_LOCKED_HI;
+
+    drawPxRect(nx - 3, trailY - 5, 6, 10, PAL.INK);
+    drawPxRect(nx - 5, trailY - 3, 10, 6, PAL.INK);
+    drawPxRect(nx - 2, trailY - 4, 4, 8, fillCol);
+    drawPxRect(nx - 4, trailY - 2, 8, 4, fillCol);
+    drawPxRect(nx - 2, trailY - 3, 3, 2, hiCol);
+  }
+
+  // Tiny 16-Bit Fur Trader Sprite Carrying Pack + Red Voyageur Sash
+  const traderX = Math.round(nodeXs[mapFromIdx] + (nodeXs[mapToIdx] - nodeXs[mapFromIdx]) * travelProgress);
+  const traderY = trailY - 18;
+  const walkBob = (!settled && mapTimer > 24 && Math.floor(frame / 5) % 2 === 0) ? -1 : 0;
+
+  drawPxRect(traderX - 6, traderY + 3 + walkBob, 5, 6, PAL.INK);
+  drawPxRect(traderX - 5, traderY + 4 + walkBob, 3, 4, PAL.PACK_HI);
+  drawPxRect(traderX - 2, traderY + 1 + walkBob, 6, 11, PAL.INK);
+  drawPxRect(traderX - 1, traderY + 5 + walkBob, 4, 4, PAL.CAPOTE_HI);
+  drawPxRect(traderX - 1, traderY + 7 + walkBob, 4, 1, PAL.SASH_RED);
+  drawPxRect(traderX - 2, traderY + 8 + walkBob, 1, 3, PAL.SASH_RED);
+  drawPxRect(traderX - 1, traderY + 3 + walkBob, 4, 2, PAL.SKIN_HI);
+  drawPxRect(traderX - 1, traderY + 1 + walkBob, 4, 2, PAL.TUQUE_HI);
+  drawPxRect(traderX - 1, traderY + 9, 2, 3, PAL.PANTS_DK);
+  drawPxRect(traderX + 2, traderY + 9 + walkBob, 2, 3, PAL.PANTS_HI);
+}
+
+// ============================================================================
+// ORDERED BAYER PIXEL-DITHER SCREEN TRANSITION OVERLAY
+// ============================================================================
+function drawPixelDitherOverlay() {
+  if (!ditherTransition) return;
+  const t = Math.min(1, ditherTransition.timer / ditherTransition.duration);
+  const coverage = (ditherTransition.mode === 'OUT') ? t : (1 - t);
+  if (coverage <= 0) return;
+
+  const cell = 4;
+  ctx.fillStyle = PAL.INK;
+  for (let py = 0; py < VIEW_H; py += cell) {
+    const gy = (py / cell) % 4;
+    for (let px = 0; px < VIEW_W; px += cell) {
+      const gx = (px / cell) % 4;
+      const bayer = (((gx % 2) * 2 + (gy % 2)) * 4 + (Math.floor(gx / 2) * 2 + Math.floor(gy / 2))) / 16;
+      if (bayer < coverage) {
+        ctx.fillRect(px, py, cell, cell);
+      }
+    }
+  }
 }
 
 // ============================================================================
@@ -2871,7 +3310,6 @@ function wrapDialogueText(text, maxWidth) {
 }
 
 function drawGuidePortraitPiP(bx, by, boxSize, expression, isTalking) {
-  // Gold-framed 16-bit SNES Picture-in-Picture portrait window
   drawPxRect(bx - 2, by - 2, boxSize + 4, boxSize + 4, PAL.INK);
   drawPxRect(bx - 1, by - 1, boxSize + 2, boxSize + 2, PAL.SASH_GOLD);
   drawPxRect(bx, by, boxSize, boxSize, '#162638');
@@ -2881,7 +3319,6 @@ function drawGuidePortraitPiP(bx, by, boxSize, expression, isTalking) {
   ctx.rect(bx, by, boxSize, boxSize);
   ctx.clip();
 
-  // Subtle biome backdrop inside PiP
   const biome = BIOMES[lvl.biomeIdx];
   drawPxRect(bx, by, boxSize, 26, biome.sky[1]);
   drawPxRect(bx, by + 26, boxSize, 18, biome.sky[3]);
@@ -2892,15 +3329,11 @@ function drawGuidePortraitPiP(bx, by, boxSize, expression, isTalking) {
   const talkOpen = isTalking && (Math.floor(frame / 4) % 2 === 0);
   const blink = (frame % 95) > 90;
   const gestureBob = Math.floor(Math.sin(frame * 0.14) * 1.5);
-
-  // Wind-blown sash flutter on La Crête
   const sashFlutter = (expression === 'SHADE_VISTA') ? ((frame % 6 < 3) ? 2 : -1) : 0;
 
-  // Shoulders & White Wool Capote (2x zoomed 16-bit portrait scale)
   drawPxRect(cx - 14, cy + 26, 36, 26, PAL.INK);
   drawPxRect(cx - 12, cy + 28, 32, 24, PAL.CAPOTE_MID);
   drawPxRect(cx - 10, cy + 28, 22, 16, PAL.CAPOTE_HI);
-  // L'Assomption Sash across chest + fluttering tail
   drawPxRect(cx - 12, cy + 40, 32, 5, PAL.SASH_RED);
   drawPxRect(cx - 8, cy + 41, 24, 2, PAL.SASH_GOLD);
   drawPxRect(cx - 4, cy + 43, 16, 2, PAL.SASH_BLUE);
@@ -2909,40 +3342,32 @@ function drawGuidePortraitPiP(bx, by, boxSize, expression, isTalking) {
     drawPxRect(cx - 15 - sashFlutter, cy + 39, 5, 2, PAL.SASH_GOLD);
   }
 
-  // Head, Weather-Tanned Skin & Thick Voyageur Beard
   drawPxRect(cx - 6, cy + 8, 20, 20, PAL.INK);
   drawPxRect(cx - 4, cy + 10, 16, 16, PAL.SKIN_HI);
   drawPxRect(cx - 4, cy + 20, 16, 6, PAL.SKIN_SH);
-  // Bushy dark beard & mustache
   drawPxRect(cx - 5, cy + 19, 18, 9, PAL.INK);
   drawPxRect(cx - 4, cy + 20, 16, 7, PAL.PACK_DK);
   drawPxRect(cx - 2, cy + 19, 12, 3, PAL.PACK_MID);
 
-  // Eyes (adapted per expression)
   if (expression === 'SAND_BEAT' || expression === 'SWAT_MOSQ') {
-    // Squinting eyes
     drawPxRect(cx - 1, cy + 15, 4, 1, PAL.INK);
     drawPxRect(cx + 6, cy + 15, 4, 1, PAL.INK);
   } else if (blink) {
     drawPxRect(cx - 1, cy + 15, 4, 1, PAL.INK);
     drawPxRect(cx + 6, cy + 15, 4, 1, PAL.INK);
   } else if (expression === 'WARN_HOP' || expression === 'HOLD_CAP') {
-    // Wide-eyed expression
     drawPxRect(cx - 2, cy + 12, 5, 5, PAL.CAPOTE_HI);
     drawPxRect(cx, cy + 13, 2, 3, PAL.INK);
     drawPxRect(cx + 6, cy + 12, 5, 5, PAL.CAPOTE_HI);
     drawPxRect(cx + 8, cy + 13, 2, 3, PAL.INK);
   } else {
-    // Warm expressive eyes
     drawPxRect(cx - 1, cy + 13, 4, 3, PAL.CAPOTE_HI);
     drawPxRect(cx + 1, cy + 14, 2, 2, PAL.INK);
     drawPxRect(cx + 6, cy + 13, 4, 3, PAL.CAPOTE_HI);
     drawPxRect(cx + 8, cy + 14, 2, 2, PAL.INK);
   }
 
-  // Animated Talking Mouth / Expression
   if (expression === 'SWAT_MOSQ' && !talkOpen) {
-    // Puffed cheeks grimace
     drawPxRect(cx - 5, cy + 17, 4, 4, PAL.SKIN_HI);
     drawPxRect(cx + 9, cy + 17, 4, 4, PAL.SKIN_HI);
     drawPxRect(cx + 2, cy + 21, 5, 2, PAL.INK);
@@ -2955,7 +3380,6 @@ function drawGuidePortraitPiP(bx, by, boxSize, expression, isTalking) {
     drawPxRect(cx + 2, cy + 21, 5, 1, PAL.INK);
   }
 
-  // Voyageur Knit Tuque (Royal Blue Guide Tuque with Gold Trim)
   drawPxRect(cx - 8, cy + 1, 24, 9, PAL.INK);
   drawPxRect(cx - 6, cy + 2, 20, 7, PAL.GUIDE_HAT_MID);
   drawPxRect(cx - 4, cy + 2, 14, 3, PAL.GUIDE_HAT_HI);
@@ -2963,54 +3387,43 @@ function drawGuidePortraitPiP(bx, by, boxSize, expression, isTalking) {
   drawPxRect(cx - 11, cy + 4, 5, 7, PAL.INK);
   drawPxRect(cx - 10, cy + 5, 3, 5, PAL.GUIDE_HAT_DK);
 
-  // Stage-Specific Animated Hand / Prop Gestures
   if (expression === 'PIPE_SMILE') {
-    // Gesturing with a wooden pipe + puff of smoke
     drawPxRect(cx + 12, cy + 26 + gestureBob, 8, 6, PAL.SKIN_HI);
     drawPxRect(cx + 16, cy + 23 + gestureBob, 9, 2, PAL.PACK_MID);
     drawPxRect(cx + 23, cy + 19 + gestureBob, 5, 6, PAL.PACK_DK);
     const smokeY = (frame % 16);
     drawPxRect(cx + 24, cy + 14 - Math.floor(smokeY * 0.5), 3, 3, PAL.CAPOTE_HI);
   } else if (expression === 'WARN_HOP') {
-    // Wagging warning finger
     const wag = (frame % 8 < 4) ? -2 : 2;
     drawPxRect(cx + 14 + wag, cy + 24, 6, 7, PAL.SKIN_HI);
     drawPxRect(cx + 16 + wag, cy + 18, 2, 6, PAL.SKIN_HI);
   } else if (expression === 'SAND_BEAT') {
-    // Tapping rhythmic fiddle beat with hand
     const tap = (frame % 10 < 5) ? -3 : 2;
     drawPxRect(cx + 12, cy + 32 + tap, 9, 6, PAL.SKIN_HI);
   } else if (expression === 'PIKE_ARC') {
-    // Making a leaping arc motion with his hand
     const arcT = (frame % 24) / 24;
     const hx = cx + 8 + Math.round(arcT * 14);
     const hy = cy + 34 - Math.round(Math.sin(arcT * Math.PI) * 12);
     drawPxRect(hx, hy, 7, 5, PAL.SKIN_HI);
   } else if (expression === 'SWAT_MOSQ') {
-    // Swatting furiously around his cap + buzzing mosquito
     const swatX = cx + 10 + Math.round(Math.sin(frame * 0.45) * 9);
     const swatY = cy + 8 + Math.round(Math.cos(frame * 0.45) * 7);
     drawPxRect(swatX, swatY, 7, 6, PAL.SKIN_HI);
     drawPxRect(cx + 18, cy + 4 + (frame % 4), 3, 2, PAL.MOSQ_BODY);
   } else if (expression === 'MUG_GLANCE') {
-    // Raising a tin mug in cheer
     drawPxRect(cx + 13, cy + 22 + gestureBob, 8, 9, PAL.ROCK_HI);
     drawPxRect(cx + 14, cy + 23 + gestureBob, 4, 7, PAL.CAPOTE_HI);
     drawPxRect(cx + 21, cy + 24 + gestureBob, 2, 5, PAL.ROCK_DK);
   } else if (expression === 'WHISPER_UP') {
-    // Pointing upward toward the dark treeline
     drawPxRect(cx + 14, cy + 16 + gestureBob, 5, 8, PAL.SKIN_HI);
     drawPxRect(cx + 16, cy + 9 + gestureBob, 2, 7, PAL.SKIN_HI);
   } else if (expression === 'SHADE_VISTA') {
-    // Hand shading eyes looking out over vista
     drawPxRect(cx - 2, cy + 10, 14, 3, PAL.SKIN_HI);
     drawPxRect(cx + 10, cy + 10, 4, 5, PAL.SKIN_SH);
   } else if (expression === 'HOLD_CAP') {
-    // Holding onto his cap with both hands
     drawPxRect(cx - 9, cy + 4, 5, 6, PAL.SKIN_HI);
     drawPxRect(cx + 12, cy + 4, 5, 6, PAL.SKIN_HI);
   } else if (expression === 'TRIUMPH_POINT') {
-    // Pointing straight ahead toward the river landing
     drawPxRect(cx + 13, cy + 26 + gestureBob, 11, 5, PAL.SKIN_HI);
     drawPxRect(cx + 22, cy + 27 + gestureBob, 4, 2, PAL.SKIN_HI);
   }
@@ -3022,10 +3435,8 @@ function drawCutsceneOverlay() {
   if (!lvl || !lvl.cutscene) return;
   const cs = lvl.cutscene;
 
-  // Subtle dark vignette so the upcoming level scenery stays clearly visible behind
   drawPxRect(0, 0, VIEW_W, VIEW_H, 'rgba(8, 12, 20, 0.34)');
 
-  // Top Stage Banner
   drawPxRect(0, 0, VIEW_W, 20, 'rgba(10, 16, 24, 0.90)');
   drawPxRect(0, 20, VIEW_W, 1, PAL.SASH_GOLD);
   ctx.font = 'bold 9px Courier New';
@@ -3037,7 +3448,6 @@ function drawCutsceneOverlay() {
   ctx.fillText(lvl.paces, VIEW_W - 8, 13);
   ctx.textAlign = 'left';
 
-  // Bottom SNES Dialogue Box + Picture-in-Picture Guide Frame
   const boxH = 82;
   const boxMargin = 8;
   const boxW = VIEW_W - boxMargin * 2;
@@ -3056,7 +3466,6 @@ function drawCutsceneOverlay() {
 
   drawGuidePortraitPiP(pipX, pipY, pipSize, cs.expression, isTalking);
 
-  // Speaker Nameplate & Line Counter
   const textX = pipX + pipSize + 10;
   const textMaxW = boxW - (pipSize + 26);
 
@@ -3069,7 +3478,6 @@ function drawCutsceneOverlay() {
   ctx.fillText(`${cutsceneLineIdx + 1}/${cs.lines.length}`, boxX + boxW - 8, boxY + 13);
   ctx.textAlign = 'left';
 
-  // Wrapped Typewriter Dialogue Lines
   const visibleText = fullLine.slice(0, Math.floor(cutsceneCharCount));
   ctx.font = 'bold 9px Courier New';
   ctx.fillStyle = PAL.CAPOTE_HI;
@@ -3078,7 +3486,6 @@ function drawCutsceneOverlay() {
     ctx.fillText(wrapped[i], textX, boxY + 27 + i * 11);
   }
 
-  // Advance / Skip Prompt
   if (Math.floor(frame / 18) % 2 === 0) {
     ctx.textAlign = 'right';
     ctx.fillStyle = PAL.WATER_HI;
@@ -3187,9 +3594,21 @@ function drawOverlay(title, sub, sub2, color) {
 function render() {
   ctx.clearRect(0, 0, VIEW_W, VIEW_H);
 
+  if (state === 'WORLD_MAP') {
+    drawWorldMap();
+    drawPixelDitherOverlay();
+    return;
+  }
+
   if (state === 'TITLE' || !lvl) {
     drawTitleScreen();
+    drawPixelDitherOverlay();
     return;
+  }
+
+  ctx.save();
+  if (shakeY > 0) {
+    ctx.translate(0, (frame % 2 === 0 ? -1 : 1) * Math.ceil(shakeY));
   }
 
   const biome = BIOMES[lvl.biomeIdx];
@@ -3208,21 +3627,17 @@ function render() {
   for (const r of ravens) drawRaven(r);
   drawFallingRocks();
 
+  ctx.restore();
+
   if (state === 'CUTSCENE') {
     drawCutsceneOverlay();
+    drawPixelDitherOverlay();
     return;
   }
 
   drawHUD();
 
-  if (state === 'STAGE_CLEAR') {
-    drawOverlay(
-      `POSE ${lvl.code}: ${lvl.fr.toUpperCase()}`,
-      `${lvl.en} — TRÈS BIEN!`,
-      lvl.paces,
-      PAL.WATER_HI
-    );
-  } else if (state === 'VICTORY') {
+  if (state === 'VICTORY') {
     drawOverlay(
       'CLEARWATER DEPOT REACHED!',
       'ALL 10 POSES • 24,593 PACES COMPLETED!',
@@ -3241,6 +3656,8 @@ function render() {
   if (paused) {
     drawOverlay('PAUSED', `${lvl.code}: ${lvl.fr} (${lvl.en})`, 'PRESS ESC TO RESUME', PAL.SASH_GOLD);
   }
+
+  drawPixelDitherOverlay();
 }
 
 function gameLoop() {
@@ -3263,6 +3680,8 @@ function handleStartAction() {
   initAudio();
   if (state === 'TITLE' || state === 'GAMEOVER' || state === 'VICTORY' || !lvl) {
     paused = false;
+    completedStages = 0;
+    ditherTransition = null;
     enterCutscene(1);
   } else if (state === 'CUTSCENE') {
     beginGameplayFromCutscene();
@@ -3305,7 +3724,7 @@ window.addEventListener('message', (event) => {
       return;
     }
     keys.a = true;
-    if (state !== 'PLAYING' || !lvl) handleStartAction();
+    if (state !== 'PLAYING' && state !== 'STAGE_CLEAR' && state !== 'WORLD_MAP') handleStartAction();
     if (cmd === 'BUTTON_A') setTimeout(() => { keys.a = false; }, 120);
   } else if (cmd === 'BUTTON_A_RELEASE') {
     keys.a = false;
@@ -3347,7 +3766,7 @@ window.addEventListener('keydown', (e) => {
       return;
     }
     keys.a = true;
-    if (state !== 'PLAYING' || !lvl) handleStartAction();
+    if (state !== 'PLAYING' && state !== 'STAGE_CLEAR' && state !== 'WORLD_MAP') handleStartAction();
   }
   if (e.key === 'Escape') {
     if (e.repeat) return;
