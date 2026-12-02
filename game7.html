@@ -3,894 +3,1530 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-<title>La Loche: The Grand Portage</title>
+<title>Le Grand Portage — Brigade Carrier</title>
 <style>
-  body {
-    margin: 0; padding: 0;
-    background: transparent;
-    display: flex; justify-content: center; align-items: center;
-    height: 100vh; width: 100vw;
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  html, body {
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
+    background: #0a1018;
     font-family: 'Courier New', Courier, monospace;
-    user-select: none; touch-action: manipulation; overflow: hidden;
+    touch-action: none;
   }
   #game-container {
-    width: 100%; height: 100%; max-width: 600px;
-    display: flex; flex-direction: column; justify-content: center;
-    box-sizing: border-box; padding: 10px;
-  }
-  #header {
-    flex: 0 0 auto; display: flex; justify-content: space-between;
-    color: #F7C844; font-weight: bold; margin-bottom: 10px;
-    border-bottom: 2px solid #387C44; padding-bottom: 5px;
-    font-size: 14px; text-transform: uppercase;
-    text-shadow: 1px 1px 0 #000;
-  }
-  #screen-container {
-    flex: 0 0 auto; width: 100%;
-    aspect-ratio: 4 / 3; 
-    border: 4px solid #D4D0C5; 
-    position: relative; background: #000; 
-    overflow: hidden; box-sizing: border-box;
-    box-shadow: 0 10px 30px rgba(0,0,0,0.8);
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    overflow: hidden;
   }
   canvas {
-    width: 100%; height: 100%;
-    display: block; image-rendering: pixelated;
+    display: block;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
   }
-  .overlay {
-    position: absolute; top: 0; left: 0; width: 100%; height: 100%;
-    background: rgba(0, 0, 0, 0.85); 
-    display: flex; flex-direction: column; justify-content: center; align-items: center;
-    color: #fff; text-align: center; padding: 15px; box-sizing: border-box;
-    z-index: 10;
-  }
-  h2 { color: #12AEA2; margin: 0 0 10px 0; font-size: 22px; text-transform: uppercase; text-shadow: 2px 2px #FB6604;}
-  p { font-size: 12px; line-height: 1.5; margin: 0 0 15px 0; color: #D4D0C5; }
-  .blink-text { font-weight: bold; color: #F7C844; font-size: 14px; animation: blink 1s infinite; }
-  @keyframes blink { 50% { opacity: 0; } }
 </style>
 </head>
 <body>
 <div id="game-container">
-  <div id="header">
-    <span id="title-display">LA LOCHE PORTAGE</span>
-    <span id="score-display">STAGE: 1</span>
-  </div>
-  
-  <div id="screen-container">
-    <canvas id="gameCanvas" width="320" height="240"></canvas>
-    
-    <div id="intro-screen" class="overlay">
-      <h2>THE GRAND PORTAGE</h2>
-      <p>Your tipsy friend is fumbling his<br>cargo down the portage trail!<br><br>Reach the Canoe waiting for you.<br>Climb fast to prevent cargo from being lost!<br><br>D-PAD: Move/Climb<br>BUTTON 'A': Jump</p>
-      <div class="blink-text">PRESS 'A' TO START</div>
-    </div>
-    
-    <div id="msg" class="overlay" style="display: none;">
-      <h2 style="color: #AD1C21;">WIPED OUT!</h2>
-      <div class="blink-text">PRESS 'A' TO RETRY</div>
-    </div>
-  </div>
+  <canvas id="gameCanvas"></canvas>
 </div>
 
 <script>
-  const cvs = document.getElementById('gameCanvas');
-  const ctx = cvs.getContext('2d');
-  const introScreen = document.getElementById('intro-screen');
-  const msgScreen = document.getElementById('msg');
-  const titleDisplay = document.getElementById('title-display');
-  const scoreDisplay = document.getElementById('score-display');
-  
-  let state = 'START'; 
-  let stage = 1;
-  let frame = 0;
-  let shakeX = 0, shakeY = 0;
-  let keys = { up: false, down: false, left: false, right: false, a: false, a_pressed: false };
-  
-  // Cargo Scoring Mechanics
-  let cargoLost = 0;
+// ============================================================================
+// LE GRAND PORTAGE — 16/32-BIT SNES PORTAGE CARRIER
+// ============================================================================
+const cvs = document.getElementById('gameCanvas');
+const ctx = cvs.getContext('2d');
+ctx.imageSmoothingEnabled = false;
 
-  // --- AUDIO ENGINE: WOODLAND KONG ---[cite: 1, 2]
-  let audioCtx = null;
-  let chiptuneInterval = null;
-  let currentChiptuneStep = 0;
+let VIEW_W = 320;
+let VIEW_H = 240;
 
-  const BPM = 115; 
-  const noteLength = 60 / BPM / 4; 
+function resizeViewport() {
+  const w = window.innerWidth || 320;
+  const h = window.innerHeight || 240;
+  const targetH = 240;
+  VIEW_H = targetH;
+  VIEW_W = Math.max(240, Math.min(426, Math.round(targetH * (w / h))));
+  cvs.width = VIEW_W;
+  cvs.height = VIEW_H;
+  ctx.imageSmoothingEnabled = false;
+}
+window.addEventListener('resize', resizeViewport);
+resizeViewport();
 
-  const CHIPTUNE_NOTES = {
-      'G1': 49.00,  'A1': 55.00,  'Bb1': 58.27, 'B1': 61.74,
-      'C2': 65.41,  'C#2': 69.30, 'D2': 73.42,  'E2': 82.41,
-      'E4': 329.63, 'G4': 392.00, 'A4': 440.00, 'B4': 493.88,
-      'D5': 587.33, 'E5': 659.25, 'G5': 783.99, 'A5': 880.00
-  };
+// ============================================================================
+// AUDIO ENGINE: WOODLAND KONG + 16-BIT SFX
+// ============================================================================
+let audioCtx = null;
+let musicTimer = null;
+let currentStep = 0;
 
-  const woodlandLead = [
-      'E5', 'D5', 'B4', 'A4', 'G4', 'A4', 'B4', null,
-      'E5', 'G5', 'A5', null, 'G5', 'E5', 'D5', null,
-      'B4', 'A4', 'G4', 'E4', 'G4', 'A4', 'B4', 'D5',
-      'E5', null, 'E5', null, 'E5', 'D5', 'E5', null
+const BPM = 115;
+const noteLength = 60 / BPM / 4;
+
+const NOTES = {
+  'G1': 49.00,  'A1': 55.00,  'Bb1': 58.27, 'B1': 61.74,
+  'C2': 65.41,  'C#2': 69.30, 'D2': 73.42,  'E2': 82.41,
+  'E4': 329.63, 'G4': 392.00, 'A4': 440.00, 'B4': 493.88,
+  'D5': 587.33, 'E5': 659.25, 'G5': 783.99, 'A5': 880.00
+};
+
+const woodlandLead = [
+  'E5', 'D5', 'B4', 'A4', 'G4', 'A4', 'B4', null,
+  'E5', 'G5', 'A5', null, 'G5', 'E5', 'D5', null,
+  'B4', 'A4', 'G4', 'E4', 'G4', 'A4', 'B4', 'D5',
+  'E5', null, 'E5', null, 'E5', 'D5', 'E5', null
+];
+
+const barrelBass = [
+  'E2', null, 'D2', null, 'C2', null, 'B1', null,
+  'A1', null, 'G1', null, 'A1', null, 'B1', null,
+  'C2', null, 'B1', null, 'Bb1', null, 'A1', null,
+  'E2', 'E2', 'D2', 'D2', 'C2', 'C2', 'B1', null
+];
+
+function initAudio() {
+  if (!audioCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) audioCtx = new AC();
+  }
+  if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+}
+
+function playTone(freq, type, duration, volume) {
+  if (!freq || !audioCtx) return;
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = type;
+  osc.frequency.setValueAtTime(freq, now);
+  gain.gain.setValueAtTime(volume, now);
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + Math.max(0.02, duration - 0.01));
+  osc.connect(gain);
+  gain.connect(audioCtx.destination);
+  osc.start(now);
+  osc.stop(now + duration);
+}
+
+function sequenceTrack() {
+  if (paused || state !== 'PLAYING') return;
+  const lead = woodlandLead[currentStep];
+  const bass = barrelBass[currentStep];
+  if (lead && NOTES[lead]) playTone(NOTES[lead], 'square', noteLength * 0.75, 0.032);
+  if (bass && NOTES[bass]) playTone(NOTES[bass], 'triangle', noteLength * 1.5, 0.20);
+  currentStep = (currentStep + 1) % 32;
+}
+
+function startMusic() {
+  stopMusic();
+  currentStep = 0;
+  musicTimer = setInterval(sequenceTrack, noteLength * 1000);
+}
+
+function stopMusic() {
+  if (musicTimer) {
+    clearInterval(musicTimer);
+    musicTimer = null;
+  }
+}
+
+function sfxJump() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'square';
+  osc.frequency.setValueAtTime(160, now);
+  osc.frequency.exponentialRampToValueAtTime(340, now + 0.09);
+  gain.gain.setValueAtTime(0.06, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.10);
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.start(now); osc.stop(now + 0.10);
+}
+
+function sfxPickup() {
+  if (!audioCtx) return;
+  playTone(329.63, 'square', 0.06, 0.06);
+  setTimeout(() => playTone(493.88, 'square', 0.09, 0.06), 55);
+}
+
+function sfxHit() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'sawtooth';
+  osc.frequency.setValueAtTime(195, now);
+  osc.frequency.exponentialRampToValueAtTime(48, now + 0.35);
+  gain.gain.setValueAtTime(0.16, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.start(now); osc.stop(now + 0.36);
+}
+
+function sfxRavenCaw() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  [0, 0.14].forEach((offset) => {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(780, now + offset);
+    osc.frequency.exponentialRampToValueAtTime(420, now + offset + 0.11);
+    gain.gain.setValueAtTime(0.075, now + offset);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.12);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(now + offset); osc.stop(now + offset + 0.12);
+  });
+}
+
+function sfxStomp() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'square';
+  osc.frequency.setValueAtTime(320, now);
+  osc.frequency.exponentialRampToValueAtTime(95, now + 0.08);
+  osc.frequency.exponentialRampToValueAtTime(460, now + 0.16);
+  gain.gain.setValueAtTime(0.11, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.start(now); osc.stop(now + 0.17);
+}
+
+function sfxRumble() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  for (let i = 0; i < 4; i++) {
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(68 + (i % 2) * 18, now + i * 0.08);
+    gain.gain.setValueAtTime(0.07, now + i * 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.07);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(now + i * 0.08); osc.stop(now + i * 0.08 + 0.075);
+  }
+}
+
+function sfxPop() {
+  if (!audioCtx) return;
+  const now = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(160, now);
+  osc.frequency.exponentialRampToValueAtTime(580, now + 0.08);
+  gain.gain.setValueAtTime(0.14, now);
+  gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.start(now); osc.stop(now + 0.09);
+}
+
+function sfxSteal() {
+  if (!audioCtx) return;
+  playTone(392, 'square', 0.08, 0.07);
+  setTimeout(() => playTone(261.63, 'square', 0.14, 0.07), 85);
+}
+
+function sfxStageClear() {
+  if (!audioCtx) return;
+  [392, 493.88, 587.33, 783.99].forEach((f, idx) => {
+    setTimeout(() => playTone(f, 'square', 0.14, 0.07), idx * 110);
+  });
+}
+
+// ============================================================================
+// PALETTES: 100% SATURATED CARTOON GAMEPLAY LAYER vs 60% MID-LAYER FOREST
+// ============================================================================
+const PAL = {
+  INK: '#0d0f18',
+
+  TUQUE_HI: '#ff3b30',
+  TUQUE_MID: '#d91616',
+  TUQUE_DK: '#8a0a0a',
+  SKIN_HI: '#ffdbb0',
+  SKIN_SH: '#db9e67',
+  CAPOTE_HI: '#ffffff',
+  CAPOTE_MID: '#e6e3d8',
+  CAPOTE_SH: '#aba79a',
+  SASH_RED: '#ff1f1f',
+  SASH_GOLD: '#ffd43b',
+  SASH_BLUE: '#1f6bff',
+  PANTS_HI: '#3d5a8a',
+  PANTS_DK: '#1f2f4d',
+  PACK_HI: '#cc7e35',
+  PACK_MID: '#99541d',
+  PACK_DK: '#592c0a',
+  ROPE: '#ffe299',
+
+  GRASS_HI: '#6be33b',
+  GRASS_MID: '#2eb82e',
+  GRASS_DK: '#126e26',
+  DIRT_HI: '#d48746',
+  DIRT_MID: '#9e5725',
+  DIRT_DK: '#613012',
+  ROCK_HI: '#97abbd',
+  ROCK_MID: '#5c6f82',
+  ROCK_DK: '#323e4d',
+  SAND_HI: '#f5d99d',
+  SAND_MID: '#cc9f5c',
+  SAND_DK: '#8c622b',
+
+  GOPHER_HI: '#e38c36',
+  GOPHER_MID: '#ad5a1a',
+  GOPHER_DK: '#632e0a',
+  GOPHER_MASK: '#1e1b29',
+  RAVEN_HI: '#5c52a8',
+  RAVEN_MID: '#2a2452',
+  RAVEN_DK: '#141129',
+  RAVEN_BEAK: '#ffcf24',
+  RAVEN_EYE: '#ff3b30',
+  ERMINE_HI: '#ffffff',
+  ERMINE_SH: '#d1dce8',
+  ERMINE_MASK: '#1d1e2b',
+  ERMINE_BANDANA: '#ff2b2b',
+
+  CANOE_HI: '#ffdfa0',
+  CANOE_MID: '#d49d4a',
+  CANOE_DK: '#7d5019',
+  WATER_HI: '#78f5ec',
+  WATER_MID: '#14c7ba',
+  WATER_DEEP: '#0e78ad',
+
+  MID_SPRUCE_HI: '#3a6152',
+  MID_SPRUCE_MID: '#27453c',
+  MID_SPRUCE_DK: '#182e29',
+  MID_BIRCH_HI: '#bfc4ba',
+  MID_BIRCH_MID: '#959c93',
+  MID_BIRCH_MARK: '#454a47',
+  MID_BIRCH_LEAF_HI: '#6e8c5a',
+  MID_BIRCH_LEAF_DK: '#476140',
+  MID_BEAR_HI: '#45434a',
+  MID_BEAR_MID: '#2e2c33',
+  MID_BEAR_SNOUT: '#736051',
+  MID_PORC_BODY: '#4a433e',
+  MID_PORC_QUILL: '#aba596',
+  MID_PECK_BODY: '#282c33',
+  MID_PECK_WHITE: '#c7ccc4',
+  MID_PECK_CREST: '#a63a3a'
+};
+
+const BIOMES = [
+  {
+    name: "CUMBERLAND HOUSE",
+    sky: ['#1b4875', '#2a6696', '#468ab5', '#73b3cf', '#a8d5e3', '#d9eef2'],
+    farRidge: '#2c4f6b',
+    farRidgeHi: '#3d6887',
+    farTree: '#224057',
+    farWater: '#568cad',
+    farWaterGlint: '#8ec2de',
+    midBank: '#2c4a46',
+    midBankHi: '#3d6359',
+    midWater: '#2b5f7a',
+    midWaterMid: '#3c7a96',
+    midWaterGlint: '#6fa9c2',
+    cloud: '#f0f7fa',
+    cloudSh: '#b8d3e0'
+  },
+  {
+    name: "LA RONGE",
+    sky: ['#1b2a42', '#284161', '#3b5d80', '#5b82a3', '#88adc4', '#b8d2de'],
+    farRidge: '#2a3a52',
+    farRidgeHi: '#3b4f6e',
+    farTree: '#202e42',
+    farWater: '#466a8a',
+    farWaterGlint: '#7aa1bf',
+    midBank: '#273b42',
+    midBankHi: '#375259',
+    midWater: '#244b66',
+    midWaterMid: '#346380',
+    midWaterGlint: '#6593b0',
+    cloud: '#d7e6ed',
+    cloudSh: '#9ab4c4'
+  },
+  {
+    name: "LA LOCHE",
+    sky: ['#26142e', '#4d1f3d', '#822e42', '#bd4e3c', '#e68443', '#f7c865'],
+    farRidge: '#42223b',
+    farRidgeHi: '#61334d',
+    farTree: '#30192c',
+    farWater: '#78485e',
+    farWaterGlint: '#c28378',
+    midBank: '#362933',
+    midBankHi: '#4f3a45',
+    midWater: '#4f3752',
+    midWaterMid: '#6e4d66',
+    midWaterGlint: '#b8857b',
+    cloud: '#ffdfb0',
+    cloudSh: '#d48d68'
+  }
+];
+
+function drawPxRect(x, y, w, h, color) {
+  ctx.fillStyle = color;
+  ctx.fillRect(Math.floor(x), Math.floor(y), Math.floor(w), Math.floor(h));
+}
+
+// ============================================================================
+// EXTENDED LEVEL DEFINITIONS (SAME DIFFICULTY RATING & CONCEPT)
+// ============================================================================
+function buildLevel(stageNum) {
+  if (stageNum === 1) {
+    // LEVEL 1: CUMBERLAND HOUSE (Extended — gradual climb, slow gophers, 2 repeatable raven points)
+    return {
+      biomeIdx: 0,
+      worldW: 1960,
+      worldH: 340,
+      points: [
+        { x: 0, y: 274 },
+        { x: 150, y: 274 },
+        { x: 450, y: 256 },
+        { x: 780, y: 238 },
+        { x: 1120, y: 220 },
+        { x: 1460, y: 202 },
+        { x: 1760, y: 186 },
+        { x: 1960, y: 186 }
+      ],
+      gophers: [
+        { x: 340, cycle: 225, phase: 0, upDur: 74, state: 'DOWN' },
+        { x: 610, cycle: 235, phase: 95, upDur: 74, state: 'DOWN' },
+        { x: 890, cycle: 220, phase: 40, upDur: 74, state: 'DOWN' },
+        { x: 1170, cycle: 230, phase: 130, upDur: 74, state: 'DOWN' },
+        { x: 1440, cycle: 225, phase: 60, upDur: 74, state: 'DOWN' },
+        { x: 1680, cycle: 235, phase: 150, upDur: 74, state: 'DOWN' }
+      ],
+      ravenTriggers: [
+        { x: 675, armed: true },
+        { x: 1265, armed: true }
+      ],
+      startPadX: 18,
+      endPadX: 1805
+    };
+  } else if (stageNum === 2) {
+    // LEVEL 2: LA RONGE (Extended — steeper walkable climbs, gophers on micro-plateaus, 3 raven points)
+    return {
+      biomeIdx: 1,
+      worldW: 2160,
+      worldH: 430,
+      points: [
+        { x: 0, y: 366 },
+        { x: 140, y: 366 },
+        { x: 360, y: 320 },
+        { x: 445, y: 320 },   // Micro-plateau 1
+        { x: 685, y: 274 },
+        { x: 775, y: 274 },   // Micro-plateau 2
+        { x: 1020, y: 228 },
+        { x: 1110, y: 228 },  // Micro-plateau 3
+        { x: 1355, y: 184 },
+        { x: 1445, y: 184 },  // Micro-plateau 4
+        { x: 1690, y: 146 },
+        { x: 1780, y: 146 },  // Micro-plateau 5
+        { x: 1940, y: 132 },
+        { x: 2160, y: 132 }
+      ],
+      gophers: [
+        { x: 400, cycle: 185, phase: 20, upDur: 72, state: 'DOWN' },
+        { x: 730, cycle: 175, phase: 80, upDur: 72, state: 'DOWN' },
+        { x: 1065, cycle: 180, phase: 140, upDur: 72, state: 'DOWN' },
+        { x: 1400, cycle: 175, phase: 50, upDur: 72, state: 'DOWN' },
+        { x: 1735, cycle: 185, phase: 110, upDur: 72, state: 'DOWN' }
+      ],
+      ravenTriggers: [
+        { x: 560, armed: true },
+        { x: 1080, armed: true },
+        { x: 1600, armed: true }
+      ],
+      startPadX: 18,
+      endPadX: 1995
+    };
+  } else {
+    // LEVEL 3: LA LOCHE (Extended — varying steep up & down, balanced gophers & 5 raven points)
+    return {
+      biomeIdx: 2,
+      worldW: 2360,
+      worldH: 430,
+      points: [
+        { x: 0, y: 330 },
+        { x: 140, y: 330 },
+        { x: 360, y: 268 },
+        { x: 520, y: 304 },
+        { x: 760, y: 234 },
+        { x: 920, y: 268 },
+        { x: 1160, y: 196 },
+        { x: 1320, y: 230 },
+        { x: 1560, y: 164 },
+        { x: 1720, y: 194 },
+        { x: 1960, y: 146 },
+        { x: 2140, y: 146 },
+        { x: 2360, y: 146 }
+      ],
+      gophers: [
+        { x: 340, cycle: 175, phase: 10, upDur: 72, state: 'DOWN' },
+        { x: 585, cycle: 165, phase: 75, upDur: 72, state: 'DOWN' },
+        { x: 825, cycle: 170, phase: 120, upDur: 72, state: 'DOWN' },
+        { x: 1065, cycle: 160, phase: 45, upDur: 72, state: 'DOWN' },
+        { x: 1300, cycle: 165, phase: 95, upDur: 72, state: 'DOWN' },
+        { x: 1535, cycle: 170, phase: 25, upDur: 72, state: 'DOWN' },
+        { x: 1775, cycle: 165, phase: 110, upDur: 72, state: 'DOWN' },
+        { x: 2010, cycle: 170, phase: 60, upDur: 72, state: 'DOWN' }
+      ],
+      ravenTriggers: [
+        { x: 420, armed: true },
+        { x: 780, armed: true },
+        { x: 1140, armed: true },
+        { x: 1500, armed: true },
+        { x: 1860, armed: true }
+      ],
+      startPadX: 18,
+      endPadX: 2195
+    };
+  }
+}
+
+function getGroundY(x) {
+  const pts = lvl.points;
+  if (x <= pts[0].x) return pts[0].y;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    if (x >= p1.x && x <= p2.x) {
+      const t = (x - p1.x) / (p2.x - p1.x);
+      return p1.y + t * (p2.y - p1.y);
+    }
+  }
+  return pts[pts.length - 1].y;
+}
+
+// ============================================================================
+// GAME STATE
+// ============================================================================
+let state = 'TITLE'; // TITLE, PLAYING, STAGE_CLEAR, VICTORY, GAMEOVER
+let paused = false;
+let stage = 1;
+let frame = 0;
+let stateTimer = 0;
+let lvl = null;
+let camX = 0;
+let camY = 0;
+
+let balesAtStart = 3;
+let droppedBale = null;
+let ermine = null;
+let ravens = [];
+let midAnimals = [];
+
+const player = {
+  x: 68, y: 230, vx: 0, vy: 0,
+  w: 14, h: 20,
+  facing: 1,
+  onGround: true,
+  ducking: false,
+  carrying: false,
+  animTick: 0,
+  hurtTimer: 0
+};
+
+const keys = {
+  up: false, down: false, left: false, right: false,
+  a: false, b: false, aPrev: false, bPrev: false
+};
+
+function initMidLayerAnimals() {
+  midAnimals = [
+    { type: 'PORCUPINE', x: 165, y: 0, vx: 0.16, minX: 110, maxX: 255 },
+    { type: 'BEAR',      x: 420, y: 0, vx: -0.22, minX: 330, maxX: 540 },
+    { type: 'WOODPECKER',x: 240, y: 92, vx: 0.58, minX: 60, maxX: 720, baseY: 94 },
+    { type: 'PORCUPINE', x: 680, y: 0, vx: -0.15, minX: 610, maxX: 760 },
+    { type: 'WOODPECKER',x: 620, y: 84, vx: -0.55, minX: 480, maxX: 1150, baseY: 84 },
+    { type: 'BEAR',      x: 920, y: 0, vx: 0.20, minX: 820, maxX: 1080 },
+    { type: 'PORCUPINE', x: 1140, y: 0, vx: 0.16, minX: 1060, maxX: 1240 }
   ];
+}
 
-  const barrelBass = [
-      'E2', null, 'D2', null, 'C2', null, 'B1', null,
-      'A1', null, 'G1', null, 'A1', null, 'B1', null,
-      'C2', null, 'B1', null, 'Bb1', null, 'A1', null,
-      'E2', 'E2', 'D2', 'D2', 'C2', 'C2', 'B1', null
-  ];
+function startStage(num) {
+  stage = num;
+  lvl = buildLevel(stage);
+  balesAtStart = 3;
+  droppedBale = null;
+  ermine = null;
+  ravens = [];
+  initMidLayerAnimals();
 
-  function initAudio() {
-      if (!audioCtx) {
-          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      }
-      if (audioCtx.state === 'suspended') audioCtx.resume();
+  player.x = lvl.startPadX + 58;
+  player.y = getGroundY(player.x + 7) - player.h;
+  player.vx = 0;
+  player.vy = 0;
+  player.facing = 1;
+  player.onGround = true;
+  player.ducking = false;
+  player.carrying = false;
+  player.animTick = 0;
+  player.hurtTimer = 0;
+
+  camX = 0;
+  camY = Math.max(0, Math.min(lvl.worldH - VIEW_H, player.y - VIEW_H * 0.62));
+  state = 'PLAYING';
+  startMusic();
+}
+
+function spawnRaven() {
+  const lockX = player.x + player.w / 2;
+  // Peak swoop sits at groundY - 24 so raven hitbox bottom (r.y + 11 = groundY - 13)
+  // cleanly clears a ducking player (pTop = groundY - 11), while hitting a standing player (pTop = groundY - 18)
+  const lockY = getGroundY(lockX) - 24;
+  sfxRavenCaw();
+  ravens.push({
+    targetX: lockX,
+    targetY: lockY,
+    x: camX + VIEW_W + 22,
+    y: lockY - 84,
+    vx: -1.18,
+    cawDelay: 18
+  });
+}
+
+// ============================================================================
+// CARGO DROP & ERMINE MECHANIC
+// ============================================================================
+function hitPlayer() {
+  if (player.hurtTimer > 0 || state !== 'PLAYING') return;
+  sfxHit();
+  player.hurtTimer = 70;
+  player.vy = -2.2;
+  player.vx = -player.facing * 1.4;
+
+  if (player.carrying) {
+    player.carrying = false;
+    droppedBale = {
+      x: player.x - 4,
+      y: player.y + 4,
+      vx: -1.6,
+      vy: -2.0
+    };
+    ermine = {
+      x: Math.max(0, camX - 24),
+      y: getGroundY(Math.max(0, camX - 24)) - 10,
+      vx: 0.54,
+      state: 'CHASE',
+      timer: 0
+    };
   }
+}
 
-  function playTone(freq, type, duration, volume) {
-      if (!freq || !audioCtx) return;
-      const osc = audioCtx.createOscillator();
-      const gainNode = audioCtx.createGain();
+function tryPickupBale() {
+  if (player.carrying) return false;
 
-      osc.type = type;
-      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
-
-      gainNode.gain.setValueAtTime(volume, audioCtx.currentTime);
-      gainNode.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + duration - 0.015);
-
-      osc.connect(gainNode);
-      gainNode.connect(audioCtx.destination);
-
-      osc.start();
-      osc.stop(audioCtx.currentTime + duration);
-  }
-
-  function sequenceTrack() {
-      const leadNote = woodlandLead[currentChiptuneStep];
-      const bassNote = barrelBass[currentChiptuneStep];
-
-      if (leadNote && CHIPTUNE_NOTES[leadNote]) {
-          playTone(CHIPTUNE_NOTES[leadNote], 'square', noteLength * 0.75, 0.04);
-      }
-      if (bassNote && CHIPTUNE_NOTES[bassNote]) {
-          playTone(CHIPTUNE_NOTES[bassNote], 'triangle', noteLength * 1.5, 0.25);
-      }
-      currentChiptuneStep = (currentChiptuneStep + 1) % 32;
-  }
-
-  function startMusic() {
-      stopMusic();
-      currentChiptuneStep = 0;
-      chiptuneInterval = setInterval(sequenceTrack, noteLength * 1000);
-  }
-
-  function stopMusic() {
-      if (chiptuneInterval) {
-          clearInterval(chiptuneInterval);
-          chiptuneInterval = null;
-      }
-  }
-
-  // --- SOUND EFFECTS ---
-  function playJump() {
-      if (!audioCtx) return;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'square';
-      osc.frequency.setValueAtTime(150, audioCtx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(300, audioCtx.currentTime + 0.1);
-      gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.1);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.1);
-  }
-
-  function playHit() {
-      if (!audioCtx) return;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(150, audioCtx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(40, audioCtx.currentTime + 0.5);
-      gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.5);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.5);
-  }
-
-  function playCrateSpawn() {
-      if (!audioCtx) return;
-      playTone(300, 'square', 0.1, 0.05);
-  }
-
-  function playCrateBounce() {
-      if (!audioCtx) return;
-      playTone(200, 'square', 0.05, 0.05);
-  }
-
-  function playRockSpawn() {
-      if (!audioCtx) return;
-      const osc = audioCtx.createOscillator();
-      const gain = audioCtx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(200, audioCtx.currentTime);
-      osc.frequency.exponentialRampToValueAtTime(50, audioCtx.currentTime + 0.2);
-      gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
-      osc.connect(gain);
-      gain.connect(audioCtx.destination);
-      osc.start();
-      osc.stop(audioCtx.currentTime + 0.2);
-  }
-
-
-  // High Quality 16-Bit Environment Palette
-  const C = {
-    SKIN: '#F7D0A0', RED: '#AD1C21', BLUE: '#0F6F9E', BLACK: '#000000', 
-    BEIGE: '#D4D0C5', WHITE: '#FFF', ORANGE: '#FB6604', TEAL: '#12AEA2', GOLD: '#F7C844',
-    DARK_RED: '#540E11', GREY: '#6A6B6E', BROWN: '#6B4226', DARK_BROWN: '#4A2E1B',
-    SKY_TOP: '#3b7097', SKY_BOT: '#8ab4d4', CLOUD: '#ffffff',
-    GRASS: '#387C44', GRASS_LIGHT: '#4E9E5E', 
-    DIRT: '#E4A672', DIRT_DARK: '#A86D3F'
-  };
-
-  const drawMatrix = (matrix, x, y, scale, colors, flip = false) => {
-    for(let r=0; r<matrix.length; r++) {
-      for(let c=0; c<matrix[r].length; c++) {
-        let v = matrix[r][c];
-        if(v !== 0 && colors[v]) {
-          ctx.fillStyle = colors[v];
-          let drawX = flip ? (x + (matrix[r].length - 1 - c) * scale) : (x + c * scale);
-          ctx.fillRect(Math.floor(drawX), Math.floor(y + r*scale), scale, scale);
-        }
-      }
+  if (droppedBale && Math.abs((player.x + 7) - (droppedBale.x + 6)) < 22) {
+    player.carrying = true;
+    droppedBale = null;
+    sfxPickup();
+    if (ermine && ermine.state === 'CHASE') {
+      ermine.state = 'FLEE';
+      ermine.vx = -0.95;
     }
-  };
-
-  const S_PLAYER_WALK_1 = [
-    [8,8,8,8,0,0,1,1,1,0],
-    [8,9,8,8,0,1,2,2,2,1],
-    [8,8,9,8,9,0,2,2,2,2],
-    [8,8,8,8,0,3,3,4,4,3],
-    [0,8,8,0,3,3,4,4,3,3],
-    [0,0,0,0,0,3,3,3,3,0],
-    [0,0,0,0,0,5,5,5,5,0],
-    [0,0,0,0,0,5,0,0,5,0]
-  ]; 
-  const S_PLAYER_WALK_2 = [
-    [8,8,8,8,0,0,1,1,1,0],
-    [8,9,8,8,0,1,2,2,2,1],
-    [8,8,9,8,9,0,2,2,2,2],
-    [8,8,8,8,0,3,3,4,4,3],
-    [0,8,8,0,3,3,4,4,3,3],
-    [0,0,0,0,0,3,3,3,3,0],
-    [0,0,0,0,0,5,5,5,5,0],
-    [0,0,0,0,0,0,5,5,0,0] 
-  ];
-  const S_RIVAL = [
-    [0,0,5,5,5,0,0,0],
-    [0,0,2,2,2,2,0,0],
-    [0,3,3,3,3,3,3,0],
-    [3,3,3,3,3,3,3,6],
-    [3,3,3,4,4,3,3,6],
-    [0,0,7,7,7,7,0,0],
-    [0,7,7,0,0,7,7,0]
-  ]; 
-  const S_CRATE = [
-    [1,1,1,1,1,1],
-    [1,2,3,3,2,1],
-    [1,3,1,1,3,1],
-    [1,3,1,1,3,1],
-    [1,2,3,3,2,1],
-    [1,1,1,1,1,1]
-  ]; 
-  const S_ROCK = [
-    [0,2,3,0],
-    [2,1,2,3],
-    [3,2,1,2],
-    [0,3,2,0]
-  ]; 
-  const S_CANOE = [
-    [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
-    [1,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-    [2,1,1,1,1,1,1,1,1,1,1,1,1,1,2],
-    [0,2,3,3,3,3,3,3,3,3,3,3,3,2,0],
-    [0,0,2,2,2,2,2,2,2,2,2,2,2,0,0]
-  ]; 
-
-  const STAGES = [
-    {
-      name: "THE GRAND PORTAGE",
-      type: "RAMP",
-      goalY: 45, goalX: 200,
-      platforms: [
-        {x1:0, y1:220, x2:320, y2:220},    
-        {x1:50, y1:166, x2:320, y2:160},   
-        {x1:0, y1:104, x2:270, y2:110},    
-        {x1:10, y1:45, x2:70, y2:45},      
-        {x1:200, y1:45, x2:320, y2:45}     
-      ],
-      ladders: [
-        {x: 260, y: 162, h: 58}, 
-        {x: 60, y: 106, h: 60}, 
-        {x: 240, y: 45, h: 63}
-      ],
-      movers: []
-    },
-    {
-      name: "KETTLE RAPIDS",
-      type: "CONVEYOR",
-      goalY: 45, goalX: 200,
-      platforms: [
-        {x1:0, y1:220, x2:320, y2:220}, 
-        {x1:50, y1:166, x2:320, y2:160},   
-        {x1:0, y1:104, x2:80, y2:106},   
-        {x1:220, y1:108, x2:280, y2:110},
-        {x1:10, y1:45, x2:70, y2:45},      
-        {x1:200, y1:45, x2:320, y2:45}     
-      ],
-      ladders: [
-        {x: 260, y: 162, h: 58}, 
-        {x: 40, y: 105, h: 61}, 
-        {x: 240, y: 45, h: 64}
-      ],
-      movers: [
-        {x: 90, y: 107, w: 50, minX: 85, maxX: 215, spd: 1.2, dir: 1, spdY: 0, dirY: 1} 
-      ]
-    },
-    {
-      name: "METHYE PORTAGE",
-      type: "ROCKFALL",
-      goalY: 45, goalX: 235,
-      platforms: [
-        {x1:0, y1:220, x2:320, y2:220}, 
-        {x1:100, y1:215, x2:280, y2:195}, // Plat 1 (rolls left)
-        {x1:40, y1:150, x2:220, y2:175},  // Plat 2 (rolls right)
-        {x1:100, y1:130, x2:280, y2:105}, // Plat 3 (rolls left)
-        {x1:40, y1:50, x2:240, y2:75},    // Plat 4 (rolls right)
-        {x1:10, y1:45, x2:60, y2:45},     // Rival Platform
-        {x1:220, y1:45, x2:320, y2:45}    // Checkpoint
-      ],
-      ladders: [
-        {x: 260, y: 197, h: 23}, // Base to Plat 1
-        {x: 120, y: 161, h: 48}, // Plat 1 to Plat 2
-        {x: 200, y: 116, h: 56}, // Plat 2 to Plat 3
-        {x: 120, y: 60, h: 66},  // Plat 3 to Plat 4
-        {x: 230, y: 45, h: 29}   // Plat 4 to Checkpoint
-      ],
-      movers: []
-    }
-  ];
-
-  let player, rival, hazards, currentLvl;
-  let playerFacingRight = true;
-
-  function initLevel() {
-    let lvlIdx = (stage - 1) % STAGES.length;
-    currentLvl = JSON.parse(JSON.stringify(STAGES[lvlIdx])); 
-    titleDisplay.innerText = currentLvl.name;
-    scoreDisplay.innerText = `STAGE: ${stage}`;
-    
-    cargoLost = 0; // Reset backend counter
-    
-    player = { x: 10, y: 195, vx: 0, vy: 0, w: 16, h: 16, grounded: false, climbing: false, dead: false };
-    rival = { x: 25, y: 27, state: 'IDLE', timer: 80 }; 
-    hazards = [];
-
-    if (audioCtx) {
-        startMusic();
-    }
+    return true;
   }
 
-  function getPlatformY(plat, x) {
-    if (x < plat.x1 || x > plat.x2) return null;
-    if (plat.y1 === plat.y2) return plat.y1;
-    let ratio = (x - plat.x1) / (plat.x2 - plat.x1);
-    return plat.y1 + ratio * (plat.y2 - plat.y1);
+  if (balesAtStart > 0 && player.x >= lvl.startPadX && player.x <= lvl.startPadX + 110) {
+    balesAtStart--;
+    player.carrying = true;
+    sfxPickup();
+    return true;
   }
 
-  function handleRivalAI() {
-    rival.timer--;
-    if (rival.state === 'IDLE' && rival.timer <= 0) {
-      let rand = Math.random();
-      let actionSpeed = Math.max(25, 70 - (stage * 4)); 
-      
-      if (rand > 0.65 && currentLvl.type !== 'CONVEYOR' && currentLvl.type !== 'ROCKFALL') {
-        rival.state = 'STUMBLE';
-      } else if (rand > 0.4 && hazards.length > 0) {
-        rival.state = 'LAUGH';
-      } else {
-        rival.state = 'HE_HO';
-      }
-      rival.timer = actionSpeed;
-    }
+  return false;
+}
 
-    if (rival.state !== 'IDLE' && rival.timer <= 0) {
-      if (rival.state === 'HE_HO') {
-        hazards.push({ x: rival.x + 15, y: rival.y + 15, vx: 1.5, vy: 0, type: 'CRATE', w: 12, h: 12, bouncy: false });
-        cargoLost++; 
-        playCrateSpawn();
-      } else if (rival.state === 'STUMBLE') {
-        let dropX = Math.max(10, Math.min(310, player.x + (Math.random()*40 - 20)));
-        hazards.push({ x: dropX, y: 0, vx: 0, vy: 3.5, type: 'ROCK', w: 8, h: 8 });
-        shakeY = 3; setTimeout(()=>shakeY=0, 100);
-        playRockSpawn();
-      } else if (rival.state === 'LAUGH') {
-        shakeX = 2; setTimeout(()=>shakeX=0, 100);
-        hazards.forEach(h => {
-          if(h.type === 'CRATE') {
-            h.vy = -3.5; 
-            h.vx = (h.vx > 0 ? -1 : 1) * (1.2 + Math.random());
-            h.bouncy = true; 
-          }
-        });
-        playCrateBounce(); 
-      }
-      rival.state = 'IDLE';
-      rival.timer = Math.max(45, 120 - (stage * 10)); 
+// ============================================================================
+// UPDATE LOOP
+// ============================================================================
+function updateGame() {
+  if (paused) return;
+  frame++;
+
+  if (state === 'STAGE_CLEAR') {
+    stateTimer++;
+    if (stateTimer > 150) {
+      if (stage < 3) startStage(stage + 1);
+      else state = 'VICTORY';
     }
+    return;
   }
 
-  function updateHazards() {
-    for (let i = hazards.length - 1; i >= 0; i--) {
-      let h = hazards[i];
-      if (h.type === 'CRATE') {
-        h.vy += 0.35; 
-        let nextY = h.y + h.vy;
-        h.x += h.vx;
-        
-        let grounded = false;
-        let activePlat = null;
-        let landedThisFrame = false;
+  if (state !== 'PLAYING') return;
 
-        for (let plat of currentLvl.platforms) {
-          if (plat.fake) continue;
+  if (player.hurtTimer > 0) player.hurtTimer--;
 
-          let pY = getPlatformY(plat, h.x + h.w/2);
-          if (pY !== null && h.y + h.h <= pY + 8 && nextY + h.h >= pY) {
-            h.y = pY - h.h;
-            if (h.vy > 0.5) landedThisFrame = true;
+  const bFresh = keys.b && !keys.bPrev;
+  if (bFresh && player.onGround) {
+    tryPickupBale();
+  }
+  player.ducking = keys.b && player.onGround;
 
-            if (h.bouncy && h.vy > 2) {
-              h.vy = -h.vy * 0.5;
-              h.bouncy = false;
-              landedThisFrame = false; 
-              playCrateBounce();
-            } else {
-              h.vy = 0;
-            }
-            grounded = true;
-            activePlat = plat;
-          }
-        }
-        
-        for (let m of currentLvl.movers) {
-          if (h.x + h.w > m.x && h.x < m.x + m.w && h.y + h.h <= m.y + 12 && nextY + h.h >= m.y - 12) {
-            h.y = m.y - h.h;
-            if (h.vy > 0.5) landedThisFrame = true;
-            h.vy = 0;
-            if (m.spd) h.x += m.spd * m.dir;
-            grounded = true;
-          }
-        }
-
-        if (grounded && activePlat) {
-          let slope = (activePlat.y2 - activePlat.y1) / (activePlat.x2 - activePlat.x1);
-          
-          if (currentLvl.type === 'ROCKFALL') {
-            if (landedThisFrame) {
-              h.vy = -1.5; 
-              playCrateBounce();
-            } else {
-              h.vx += slope * 1.5; 
-            }
-            h.vx = Math.max(-3.0, Math.min(3.0, h.vx));
-          } else {
-            if (landedThisFrame) h.vx *= 0.4;
-            if (slope === 0) {
-              if (h.vx > 0) h.vx = Math.max(0, h.vx - 0.05);
-              else if (h.vx < 0) h.vx = Math.min(0, h.vx + 0.05);
-            } else {
-              h.vx += slope * 1.0; 
-            }
-            h.vx = Math.max(-1.8, Math.min(1.8, h.vx));
-          }
-        }
-
-        if (!grounded) h.y = nextY;
-
-        if (grounded && Math.random() < 0.03) {
-          for (let lad of currentLvl.ladders) {
-            if (Math.abs((h.x+h.w/2) - (lad.x+10)) < 6 && h.y+h.h <= lad.y+5) {
-               h.x = lad.x + 5 - h.w/2;
-               h.vy = 1; 
-               h.vx *= 0.5; 
-            }
-          }
-        }
-        
-        if (h.y > 250 || h.x < -20 || h.x > 340) hazards.splice(i, 1);
-        
-      } else if (h.type === 'ROCK') {
-        h.y += h.vy; 
-        if (h.y > 250) hazards.splice(i, 1);
-      }
-
-      if (!player.dead && player.x + 2 < h.x + h.w && player.x + player.w - 2 > h.x &&
-          player.y + 2 < h.y + h.h && player.y + player.h > h.y + 2) {
-        killPlayer();
-      }
-    }
+  const moveSpd = player.carrying ? 1.02 : 1.68;
+  if (player.ducking) {
+    player.vx *= 0.6;
+    if (Math.abs(player.vx) < 0.05) player.vx = 0;
+  } else if (keys.left) {
+    player.vx = -moveSpd;
+    player.facing = -1;
+  } else if (keys.right) {
+    player.vx = moveSpd;
+    player.facing = 1;
+  } else {
+    player.vx *= 0.65;
+    if (Math.abs(player.vx) < 0.05) player.vx = 0;
   }
 
-  function updatePlayer() {
-    if (player.dead) {
-      player.vy += 0.4;
-      player.y += player.vy;
-      return;
-    }
+  player.x += player.vx;
+  if (player.x < 8) player.x = 8;
+  if (player.x > lvl.worldW - 24) player.x = lvl.worldW - 24;
 
-    let midX = player.x + player.w/2;
-    let onLadder = false;
-    let activeLadder = null;
+  // Low Jump (A Button)
+  if (keys.a && !keys.aPrev && player.onGround && !player.ducking) {
+    player.vy = player.carrying ? -3.75 : -4.15;
+    player.onGround = false;
+    sfxJump();
+  }
 
-    for (let lad of currentLvl.ladders) {
-      if (Math.abs(midX - (lad.x + 10)) < 10 && player.y + player.h >= lad.y && player.y <= lad.y + lad.h) {
-        onLadder = true;
-        activeLadder = lad;
-      }
-    }
-
-    if (player.climbing) {
-      player.vx = 0;
+  // Continuous Walkable Ground Snap
+  const gY = getGroundY(player.x + player.w / 2);
+  if (!player.onGround) {
+    player.vy += 0.28;
+    player.y += player.vy;
+    if (player.y + player.h >= gY) {
+      player.y = gY - player.h;
       player.vy = 0;
-      if (keys.up) player.vy = -1.2;
-      if (keys.down) player.vy = 1.2;
-      
-      player.y += player.vy;
-      if (activeLadder) player.x = activeLadder.x + 10 - player.w/2;
+      player.onGround = true;
+    }
+  } else {
+    player.y = gY - player.h;
+  }
 
-      if (!onLadder || keys.left || keys.right) {
-        player.climbing = false;
-      }
+  if (player.onGround && Math.abs(player.vx) > 0.15) player.animTick++;
+  else if (player.onGround) player.animTick = 0;
+
+  keys.aPrev = keys.a;
+  keys.bPrev = keys.b;
+
+  // Player Hitbox:
+  // Standing top = gY - 18 | Ducking top = gY - 11
+  const pTop = player.ducking ? player.y + 9 : player.y + 2;
+  const pBot = player.y + player.h;
+  const pLeft = player.x + 2;
+  const pRight = player.x + player.w - 2;
+
+  // 1. Gophers (Monty Mole style rumble warning -> pop up!)
+  const rumbleDur = 36;
+  for (const g of lvl.gophers) {
+    const prevState = g.state;
+    const t = (frame + g.phase) % g.cycle;
+
+    if (t >= g.cycle - rumbleDur) {
+      g.state = 'RUMBLE';
+    } else if (t < g.upDur) {
+      g.state = 'UP';
     } else {
-      let moveSpeed = 1.0; 
-      if (keys.left) { player.vx = -moveSpeed; playerFacingRight = false; }
-      else if (keys.right) { player.vx = moveSpeed; playerFacingRight = true; }
-      else player.vx = 0;
-
-      player.vy += 0.45; 
-      let nextY = player.y + player.vy;
-      player.x += player.vx;
-
-      player.grounded = false;
-
-      for (let plat of currentLvl.platforms) {
-        if (plat.fake) continue; 
-
-        let pY = getPlatformY(plat, midX);
-        if (pY !== null && player.vy >= 0 && player.y + player.h <= pY + 8 && nextY + player.h >= pY) {
-          player.y = pY - player.h;
-          player.vy = 0;
-          player.grounded = true;
-        }
-      }
-
-      for (let m of currentLvl.movers) {
-        if (player.x + player.w > m.x && player.x < m.x + m.w && player.vy >= 0 && player.y + player.h <= m.y + 12 && nextY + player.h >= m.y - 12) {
-          player.y = m.y - player.h;
-          player.vy = 0;
-          if (m.spd) player.x += m.spd * m.dir; 
-          player.grounded = true;
-        }
-      }
-
-      if (!player.grounded) player.y = nextY;
-
-      if (keys.a && !keys.a_pressed && player.grounded) {
-        player.vy = -4.0;
-        player.grounded = false;
-        keys.a_pressed = true;
-        playJump();
-      }
-      if (!keys.a) keys.a_pressed = false;
-
-      if (onLadder && (keys.up || keys.down) && activeLadder) {
-        if (keys.down && player.grounded && player.y + player.h >= activeLadder.y + activeLadder.h) {} 
-        else {
-          player.climbing = true;
-          player.x = activeLadder.x + 10 - player.w/2;
-        }
-      }
+      g.state = 'DOWN';
     }
 
-    player.x = Math.max(0, Math.min(320 - player.w, player.x));
-    if (player.y > 240) killPlayer();
-
-    let targetY = currentLvl.goalY || 45;
-    let targetX = currentLvl.goalX || 200;
-    if (Math.abs(player.y - targetY) < 30 && player.grounded && player.x > targetX) {
-      levelComplete();
+    const onScreen = (g.x > camX - 24 && g.x < camX + VIEW_W + 24);
+    if (onScreen && prevState !== g.state) {
+      if (g.state === 'RUMBLE') sfxRumble();
+      else if (g.state === 'UP') sfxPop();
     }
-  }
 
-  function updateMovers() {
-    for (let m of currentLvl.movers) {
-      if (m.spd) {
-        m.x += m.spd * m.dir;
-        if (m.x <= m.minX || m.x + m.w >= m.maxX) m.dir *= -1;
-      }
-      if (m.spdY) {
-        m.y += m.spdY * m.dirY;
-        if (m.y <= m.minY || m.y >= m.maxY) m.dirY *= -1;
+    if (g.state === 'UP') {
+      const gy = getGroundY(g.x + 8);
+      if (pRight > g.x + 2 && pLeft < g.x + 14 && pBot > gy - 14 && pTop < gy) {
+        hitPlayer();
       }
     }
   }
 
-  function killPlayer() {
-    if (player.dead) return;
-    player.dead = true;
-    player.vy = -4.0; 
-    playHit();
+  // 2. Swooping Ravens (ONLY at fixed trigger points; re-armed when player leaves zone)
+  for (const trig of lvl.ravenTriggers) {
+    const dist = Math.abs(player.x - trig.x);
+    if (trig.armed && dist < 10) {
+      trig.armed = false;
+      spawnRaven();
+    } else if (!trig.armed && dist > 48) {
+      trig.armed = true;
+    }
+  }
+
+  for (let i = ravens.length - 1; i >= 0; i--) {
+    const r = ravens[i];
+    if (r.cawDelay > 0) {
+      r.cawDelay--;
+      continue;
+    }
+    r.x += r.vx;
+    const dx = (r.x - r.targetX) / 145;
+    r.y = r.targetY - Math.min(115, dx * dx * 92);
+
+    // Raven hitbox [r.y + 2, r.y + 11] — clears ducking player at peak swoop
+    if (pRight > r.x + 2 && pLeft < r.x + 18 && pBot > r.y + 2 && pTop < r.y + 11) {
+      hitPlayer();
+    }
+    if (r.x < camX - 44) ravens.splice(i, 1);
+  }
+
+  // 3. Dropped Bale Physics
+  if (droppedBale) {
+    droppedBale.vy += 0.25;
+    droppedBale.x += droppedBale.vx;
+    droppedBale.y += droppedBale.vy;
+    const bgY = getGroundY(droppedBale.x + 6);
+    if (droppedBale.y + 9 >= bgY) {
+      droppedBale.y = bgY - 9;
+      droppedBale.vy = 0;
+      droppedBale.vx *= 0.84;
+      if (Math.abs(droppedBale.vx) < 0.05) droppedBale.vx = 0;
+    }
+    if (droppedBale.x < 10) droppedBale.x = 10;
+  }
+
+  // 4. Ermine Henchman AI + Stomp-to-Retake Bale
+  if (ermine) {
+    if (ermine.state === 'SQUASHED') {
+      ermine.timer--;
+      if (ermine.timer <= 0) ermine = null;
+    } else {
+      ermine.x += ermine.vx;
+      ermine.y = getGroundY(ermine.x + 8) - 10;
+
+      if (player.vy > 0 &&
+          pRight > ermine.x - 4 && pLeft < ermine.x + 18 &&
+          pBot >= ermine.y - 2 && pBot <= ermine.y + 11) {
+        sfxStomp();
+        player.vy = -3.4;
+        player.onGround = false;
+        if (ermine.state === 'STEAL') {
+          player.carrying = true;
+          sfxPickup();
+        }
+        ermine.state = 'SQUASHED';
+        ermine.vx = 0;
+        ermine.timer = 45;
+      } else if (ermine.state === 'CHASE' && droppedBale) {
+        if (ermine.x + 14 >= droppedBale.x) {
+          ermine.state = 'STEAL';
+          ermine.vx = -0.72;
+          droppedBale = null;
+          sfxSteal();
+        }
+      } else if (ermine.state === 'STEAL' || ermine.state === 'FLEE') {
+        if (ermine.x < camX - 36) {
+          const wasStolen = (ermine.state === 'STEAL');
+          ermine = null;
+          if (wasStolen && balesAtStart <= 0 && !player.carrying) {
+            stopMusic();
+            state = 'GAMEOVER';
+            stateTimer = 0;
+          }
+        }
+      }
+    }
+  }
+
+  // 5. Mid-Layer Aesthetic Wildlife
+  for (const a of midAnimals) {
+    a.x += a.vx;
+    if (a.x < a.minX) { a.x = a.minX; a.vx = Math.abs(a.vx); }
+    if (a.x > a.maxX) { a.x = a.maxX; a.vx = -Math.abs(a.vx); }
+    if (a.type === 'WOODPECKER') {
+      a.y = a.baseY + Math.sin(frame * 0.14 + a.minX) * 6;
+    }
+  }
+
+  // End Level Landing (must carry a bale!)
+  if (player.carrying && player.x >= lvl.endPadX) {
     stopMusic();
-    setTimeout(() => {
-      state = 'GAMEOVER';
-      msgScreen.style.display = 'flex';
-    }, 1500);
+    sfxStageClear();
+    state = 'STAGE_CLEAR';
+    stateTimer = 0;
   }
 
-  function levelComplete() {
-    state = 'LEVEL_CLEAR';
-    rival.state = 'IDLE'; 
-    stopMusic();
-    
-    setTimeout(() => {
-      stage++;
-      initLevel();
-      state = 'PLAYING';
-    }, 3500);
+  // Smooth Camera Follow
+  const targetCamX = Math.max(0, Math.min(lvl.worldW - VIEW_W, player.x - VIEW_W * 0.36));
+  const targetCamY = Math.max(0, Math.min(lvl.worldH - VIEW_H, player.y - VIEW_H * 0.62));
+  camX += (targetCamX - camX) * 0.14;
+  camY += (targetCamY - camY) * 0.12;
+}
+
+// ============================================================================
+// LAYER 1: DEEP BACKGROUND (CLEARWATER / NORTHERN SASKATCHEWAN VALLEY)
+// ============================================================================
+function drawDeepBackground(biome) {
+  const bands = biome.sky.length;
+  const bh = Math.ceil(VIEW_H / bands);
+  for (let i = 0; i < bands; i++) {
+    drawPxRect(0, i * bh, VIEW_W, bh, biome.sky[i]);
   }
 
-  function hexToRgb(hex) {
-    let result = /^#?([a-f\d]{2})([a-f\d]{2})([a-f\d]{2})$/i.exec(hex);
-    return result ? { r: parseInt(result[1], 16), g: parseInt(result[2], 16), b: parseInt(result[3], 16) } : {r:0,g:0,b:0};
+  const cloudScroll = (camX * 0.06 + frame * 0.08) % (VIEW_W + 130);
+  for (let i = 0; i < 4; i++) {
+    const cx = ((i * 115 - cloudScroll) % (VIEW_W + 130) + (VIEW_W + 130)) % (VIEW_W + 130) - 60;
+    const cy = 18 + (i % 3) * 16;
+    drawPxRect(cx, cy, 46, 8, biome.cloud);
+    drawPxRect(cx + 8, cy - 4, 24, 4, biome.cloud);
+    drawPxRect(cx + 2, cy + 6, 42, 3, biome.cloudSh);
   }
 
-  function lerpColor(c1, c2, t) {
-    if (t <= 0) return c1; if (t >= 1) return c2;
-    let rgb1 = hexToRgb(c1), rgb2 = hexToRgb(c2);
-    let r = Math.round(rgb1.r + (rgb2.r - rgb1.r) * t);
-    let g = Math.round(rgb1.g + (rgb2.g - rgb1.g) * t);
-    let b = Math.round(rgb1.b + (rgb2.b - rgb1.b) * t);
-    return `rgb(${r},${g},${b})`;
-  }
+  const farOff = -(camX * 0.14) % 180;
+  for (let x = farOff - 180; x < VIEW_W + 180; x += 180) {
+    drawPxRect(x, VIEW_H - 134, 180, 70, biome.farRidge);
+    drawPxRect(x + 12, VIEW_H - 144, 62, 12, biome.farRidge);
+    drawPxRect(x + 16, VIEW_H - 144, 44, 3, biome.farRidgeHi);
+    drawPxRect(x + 104, VIEW_H - 140, 56, 10, biome.farRidge);
+    drawPxRect(x + 108, VIEW_H - 140, 38, 3, biome.farRidgeHi);
 
-  function drawBackground() {
-    const bands = 16;
-    const bandHeight = 240 / bands;
-    for (let i = 0; i < bands; i++) {
-      let t = i / (bands - 1);
-      ctx.fillStyle = lerpColor(C.SKY_TOP, C.SKY_BOT, t);
-      ctx.fillRect(0, Math.floor(i * bandHeight), 320, Math.ceil(bandHeight));
+    for (let t = 0; t < 180; t += 10) {
+      const th = 4 + ((t * 7) % 6);
+      drawPxRect(x + t, VIEW_H - 134 - th, 5, th + 2, biome.farTree);
+      drawPxRect(x + t + 2, VIEW_H - 134 - th - 2, 2, 2, biome.farTree);
     }
-
-    ctx.fillStyle = C.CLOUD;
-    let cloudOffset = (frame * 0.15) % 320;
-    
-    ctx.fillRect(320 - cloudOffset, 20, 50, 12);
-    ctx.fillRect(330 - cloudOffset, 12, 25, 6);
-    
-    ctx.fillRect(150 - (cloudOffset*1.1)%320, 45, 70, 15);
-    ctx.fillRect(170 - (cloudOffset*1.1)%320, 35, 30, 8);
-    
-    ctx.fillRect(50 - (cloudOffset*0.9)%320, 10, 40, 10);
   }
 
-  function drawGame() {
-    ctx.clearRect(0, 0, cvs.width, cvs.height);
+  const lakeOff = -(camX * 0.20) % 240;
+  drawPxRect(0, VIEW_H - 114, VIEW_W, 18, biome.farWater);
+  for (let x = lakeOff - 240; x < VIEW_W + 240; x += 240) {
+    drawPxRect(x + 30, VIEW_H - 116, 48, 6, biome.farTree);
+    drawPxRect(x + 145, VIEW_H - 112, 64, 5, biome.farTree);
+    const gShift = Math.floor(frame / 18) % 6;
+    drawPxRect(x + 92 + gShift, VIEW_H - 108, 16, 1, biome.farWaterGlint);
+    drawPxRect(x + 18 - gShift, VIEW_H - 104, 12, 1, biome.farWaterGlint);
+    drawPxRect(x + 175 + gShift, VIEW_H - 102, 20, 1, biome.farWaterGlint);
+  }
+}
+
+// ============================================================================
+// LAYER 2: MID-LAYER (~60% SHADED, FULL RIVER/RIDGE, SPRUCE/BIRCH & WILDLIFE)
+// ============================================================================
+function drawMidLayerForest(biome) {
+  const riverY = VIEW_H - 98;
+  drawPxRect(0, riverY, VIEW_W, 24, biome.midWater);
+  drawPxRect(0, riverY + 6, VIEW_W, 10, biome.midWaterMid);
+
+  const rOff = -(camX * 0.38) % 160;
+  for (let x = rOff - 160; x < VIEW_W + 160; x += 160) {
+    const drift = (frame * 0.4) % 160;
+    drawPxRect(x + 14 + (drift % 16), riverY + 4, 18, 2, biome.midWaterGlint);
+    drawPxRect(x + 86 - (drift % 14), riverY + 12, 24, 2, biome.midWaterGlint);
+    drawPxRect(x, riverY - 6, 160, 7, biome.midBank);
+    drawPxRect(x + 10, riverY - 8, 70, 3, biome.midBankHi);
+  }
+
+  const bankY = VIEW_H - 78;
+  drawPxRect(0, bankY, VIEW_W, 78, biome.midBank);
+  drawPxRect(0, bankY, VIEW_W, 4, biome.midBankHi);
+
+  const midOff = -(camX * 0.44) % 92;
+  for (let i = -2; i < Math.ceil(VIEW_W / 46) + 4; i++) {
+    const baseX = Math.floor(midOff + i * 46);
+    const isSpruce = (Math.abs(i) % 2 === 0);
+    const baseY = bankY + 14;
+
+    if (isSpruce) {
+      drawPxRect(baseX + 13, baseY - 40, 4, 46, '#2b2019');
+      drawPxRect(baseX + 12, baseY - 50, 6, 8, PAL.MID_SPRUCE_HI);
+      drawPxRect(baseX + 8, baseY - 42, 14, 10, PAL.MID_SPRUCE_MID);
+      drawPxRect(baseX + 10, baseY - 42, 6, 6, PAL.MID_SPRUCE_HI);
+      drawPxRect(baseX + 5, baseY - 32, 20, 12, PAL.MID_SPRUCE_MID);
+      drawPxRect(baseX + 7, baseY - 32, 9, 6, PAL.MID_SPRUCE_HI);
+      drawPxRect(baseX + 2, baseY - 20, 26, 14, PAL.MID_SPRUCE_DK);
+      drawPxRect(baseX + 5, baseY - 20, 12, 6, PAL.MID_SPRUCE_MID);
+    } else {
+      drawPxRect(baseX + 13, baseY - 44, 5, 50, PAL.MID_BIRCH_HI);
+      drawPxRect(baseX + 16, baseY - 44, 2, 50, PAL.MID_BIRCH_MID);
+      drawPxRect(baseX + 13, baseY - 34, 3, 1, PAL.MID_BIRCH_MARK);
+      drawPxRect(baseX + 15, baseY - 23, 3, 1, PAL.MID_BIRCH_MARK);
+      drawPxRect(baseX + 13, baseY - 12, 3, 1, PAL.MID_BIRCH_MARK);
+      drawPxRect(baseX + 4, baseY - 56, 23, 15, PAL.MID_BIRCH_LEAF_DK);
+      drawPxRect(baseX + 7, baseY - 60, 17, 11, PAL.MID_BIRCH_LEAF_HI);
+      drawPxRect(baseX + 10, baseY - 50, 11, 5, PAL.MID_BIRCH_LEAF_HI);
+    }
+  }
+
+  for (const a of midAnimals) {
+    const ax = Math.floor(a.x - camX * 0.44);
+    if (ax < -28 || ax > VIEW_W + 28) continue;
+
     ctx.save();
-    ctx.translate(shakeX, shakeY);
-
-    drawBackground();
-
-    for (let lad of currentLvl.ladders) {
-      ctx.fillStyle = C.BROWN;
-      ctx.fillRect(lad.x, lad.y, 4, lad.h);
-      ctx.fillRect(lad.x + 16, lad.y, 4, lad.h);
-      ctx.fillStyle = C.DARK_BROWN; 
-      ctx.fillRect(lad.x+2, lad.y, 2, lad.h); 
-      ctx.fillRect(lad.x+18, lad.y, 2, lad.h);
-
-      for(let step=4; step<lad.h; step+=8) {
-        ctx.fillStyle = C.BROWN;
-        ctx.fillRect(lad.x, lad.y + step, 20, 3);
-        ctx.fillStyle = C.BEIGE; 
-        ctx.fillRect(lad.x, lad.y + step, 2, 3);
-        ctx.fillRect(lad.x+18, lad.y + step, 2, 3);
+    if (a.type === 'BEAR') {
+      const ay = bankY + 2;
+      ctx.translate(ax + 10, ay);
+      if (a.vx < 0) ctx.scale(-1, 1);
+      const step = Math.floor(frame / 12) % 2;
+      drawPxRect(-9, 2, 17, 8, PAL.MID_BEAR_MID);
+      drawPxRect(-7, 1, 12, 3, PAL.MID_BEAR_HI);
+      drawPxRect(6, 3, 5, 5, PAL.MID_BEAR_MID);
+      drawPxRect(10, 5, 3, 3, PAL.MID_BEAR_SNOUT);
+      drawPxRect(-7 + step, 10, 3, 3, '#1a181f');
+      drawPxRect(3 - step, 10, 3, 3, '#1a181f');
+    } else if (a.type === 'PORCUPINE') {
+      const ay = bankY + 6;
+      ctx.translate(ax + 6, ay);
+      if (a.vx < 0) ctx.scale(-1, 1);
+      const step = Math.floor(frame / 10) % 2;
+      drawPxRect(-5, 2, 9, 4, PAL.MID_PORC_BODY);
+      for (let q = -5; q <= 2; q += 2) {
+        drawPxRect(q, 0 + (q % 4 === 0 ? 0 : 1), 1, 3, PAL.MID_PORC_QUILL);
+      }
+      drawPxRect(4, 3, 2, 2, PAL.MID_PORC_BODY);
+      drawPxRect(-3 + step, 6, 2, 2, '#24201d');
+      drawPxRect(1 - step, 6, 2, 2, '#24201d');
+    } else if (a.type === 'WOODPECKER') {
+      const ay = Math.floor(a.y);
+      ctx.translate(ax + 5, ay);
+      if (a.vx < 0) ctx.scale(-1, 1);
+      const flap = Math.floor(frame / 5) % 2;
+      drawPxRect(-5, 3, 8, 3, PAL.MID_PECK_BODY);
+      drawPxRect(-3, 4, 5, 2, PAL.MID_PECK_WHITE);
+      drawPxRect(2, 2, 3, 3, PAL.MID_PECK_WHITE);
+      drawPxRect(2, 1, 3, 2, PAL.MID_PECK_CREST);
+      drawPxRect(5, 3, 3, 1, '#999489');
+      if (flap === 0) {
+        drawPxRect(-3, -1, 5, 4, PAL.MID_PECK_BODY);
+        drawPxRect(-2, 0, 3, 2, PAL.MID_PECK_WHITE);
+      } else {
+        drawPxRect(-3, 5, 5, 4, PAL.MID_PECK_BODY);
       }
     }
-
-    for (let plat of currentLvl.platforms) {
-      if (plat.x1 === 10 && plat.x2 === 60 && plat.y1 === 45 || plat.x1 === 10 && plat.x2 === 70 && plat.y1 === 45) {
-        ctx.fillStyle = C.BROWN;
-        ctx.fillRect(plat.x1, plat.y1, plat.x2 - plat.x1, 25);
-        ctx.fillStyle = C.DARK_BROWN;
-        ctx.fillRect(plat.x1, plat.y1 + 10, plat.x2 - plat.x1, 15);
-        
-        ctx.fillStyle = C.BEIGE;
-        ctx.fillRect(plat.x1 + 10, plat.y1, 2, 25);
-        ctx.fillRect(plat.x1 + 30, plat.y1, 2, 25);
-
-        ctx.strokeStyle = C.GRASS;
-        ctx.lineWidth = 4;
-        ctx.beginPath(); ctx.moveTo(plat.x1, plat.y1+1); ctx.lineTo(plat.x2, plat.y2+1); ctx.stroke();
-        continue;
-      }
-
-      ctx.fillStyle = C.DIRT;
-      ctx.beginPath();
-      ctx.moveTo(plat.x1, plat.y1);
-      ctx.lineTo(plat.x2, plat.y2);
-      ctx.lineTo(plat.x2, plat.y2 + 25);
-      ctx.lineTo(plat.x1, plat.y1 + 25);
-      ctx.fill();
-
-      ctx.fillStyle = C.DIRT_DARK;
-      ctx.beginPath();
-      ctx.moveTo(plat.x1, plat.y1 + 10);
-      ctx.lineTo(plat.x2, plat.y2 + 10);
-      ctx.lineTo(plat.x2, plat.y2 + 25);
-      ctx.lineTo(plat.x1, plat.y1 + 25);
-      ctx.fill();
-
-      ctx.fillStyle = C.BROWN;
-      let platWidth = Math.abs(plat.x2 - plat.x1);
-      for (let px = 0; px < platWidth; px += 15) {
-        ctx.fillRect(Math.min(plat.x1, plat.x2) + px, Math.max(plat.y1, plat.y2) + 12 + (px%10), 4, 4);
-      }
-
-      if (!plat.fake) {
-        ctx.strokeStyle = C.GRASS;
-        ctx.lineWidth = 4;
-        ctx.beginPath(); ctx.moveTo(plat.x1, plat.y1+1); ctx.lineTo(plat.x2, plat.y2+1); ctx.stroke();
-        ctx.strokeStyle = C.GRASS_LIGHT;
-        ctx.lineWidth = 2;
-        ctx.beginPath(); ctx.moveTo(plat.x1, plat.y1-1); ctx.lineTo(plat.x2, plat.y2-1); ctx.stroke();
-      }
-    }
-
-    let targetY = currentLvl.goalY || 45;
-    drawMatrix(S_CANOE, 260, targetY - 10, 2, {1: C.BROWN, 2: C.BEIGE, 3: C.DIRT_DARK});
-
-    for (let m of currentLvl.movers) {
-      ctx.fillStyle = C.BROWN;
-      ctx.fillRect(m.x, m.y, m.w, 8);
-      ctx.fillStyle = C.GRASS;
-      ctx.fillRect(m.x, m.y-2, m.w, 4);
-    }
-
-    let p_rival = { 1: C.RED, 2: C.SKIN, 3: C.RED, 4: C.GOLD, 5: C.TEAL, 6: C.BEIGE, 7: C.GREY };
-    if (rival.state === 'HE_HO') p_rival[2] = C.WHITE; 
-    if (rival.state === 'STUMBLE') p_rival[6] = C.RED; 
-    drawMatrix(S_RIVAL, rival.x, rival.y - (rival.state==='LAUGH' && frame%10<5 ? 4 : 0), 2.5, p_rival);
-    
-    if (rival.state === 'HE_HO') {
-      ctx.fillStyle = C.WHITE; ctx.font = "bold 12px Courier"; ctx.fillText("HE-HO!", rival.x+20, rival.y-5);
-    } else if (rival.state === 'LAUGH') {
-      ctx.fillStyle = C.GOLD; ctx.font = "bold 14px Courier"; ctx.fillText("HA HA!", rival.x+20, rival.y-5);
-    }
-
-    for (let h of hazards) {
-      if (h.type === 'CRATE') drawMatrix(S_CRATE, h.x, h.y, 2, {1: C.ORANGE, 2: C.BEIGE, 3: C.GOLD});
-      if (h.type === 'ROCK') drawMatrix(S_ROCK, h.x, h.y, 2, {1: C.TEAL, 2: C.GREY, 3: C.WHITE});
-    }
-
-    let activePlayerSprite = S_PLAYER_WALK_1;
-    if (!player.dead && player.grounded && Math.abs(player.vx) > 0.1) {
-      activePlayerSprite = (Math.floor(frame / 8) % 2 === 0) ? S_PLAYER_WALK_1 : S_PLAYER_WALK_2;
-    }
-
-    if (!player.dead) {
-      drawMatrix(activePlayerSprite, player.x - 2, player.y - 2, 2, {1:C.RED, 2:C.SKIN, 3:C.WHITE, 4:C.ORANGE, 5:C.BLUE, 8:C.BROWN, 9:C.DARK_BROWN}, !playerFacingRight);
-    } else {
-      ctx.save(); ctx.translate(player.x+6, player.y+8); ctx.rotate(Math.PI); ctx.translate(-(player.x+6), -(player.y+8));
-      drawMatrix(S_PLAYER_WALK_1, player.x - 2, player.y - 2, 2, {1:C.RED, 2:C.SKIN, 3:C.WHITE, 4:C.ORANGE, 5:C.BLUE, 8:C.BROWN, 9:C.DARK_BROWN});
-      ctx.restore();
-    }
-
-    if (state === 'LEVEL_CLEAR') {
-      ctx.fillStyle = "rgba(0,0,0,0.85)"; ctx.fillRect(0,0,320,240);
-      ctx.fillStyle = C.TEAL; ctx.font = "bold 22px Courier"; ctx.textAlign = "center";
-      ctx.fillText("PORTAGE CLEARED!", 160, 100);
-      
-      let performanceText = "";
-      if (cargoLost <= 5) performanceText = "Trés bien";
-      else if (cargoLost <= 10) performanceText = "C'est correct";
-      else performanceText = "J'ai mal fait";
-
-      ctx.fillStyle = C.GOLD; ctx.font = "bold 16px Courier";
-      ctx.fillText("WASTED CARGO: " + cargoLost, 160, 130);
-      ctx.fillStyle = C.BEIGE; ctx.font = "bold 16px Courier";
-      ctx.fillText(performanceText, 160, 155);
-      ctx.textAlign = "left";
-    }
-
     ctx.restore();
   }
+}
 
-  function gameLoop() {
-    if (state === 'PLAYING') {
-      handleRivalAI();
-      updateMovers();
-      updateHazards();
-      updatePlayer();
-    }
-    
-    if (state !== 'START') {
-      drawGame();
-    }
-    
-    frame++;
-    requestAnimationFrame(gameLoop);
+// ============================================================================
+// LAYER 3: GAMEPLAY LAYER (100% SATURATION, MEGA MAN / SMB3 ARCADE CARTOON)
+// ============================================================================
+function drawTerrain() {
+  const startX = Math.max(0, Math.floor(camX) - 2);
+  const endX = Math.min(lvl.worldW, Math.ceil(camX + VIEW_W) + 2);
+
+  for (let wx = startX; wx < endX; wx += 2) {
+    const sx = Math.floor(wx - camX);
+    const gy = Math.floor(getGroundY(wx) - camY);
+    const h = VIEW_H - gy + 8;
+    if (h <= 0) continue;
+
+    drawPxRect(sx, gy + 10, 2, h, PAL.DIRT_DK);
+    drawPxRect(sx, gy + 5, 2, 7, PAL.DIRT_MID);
+    if ((wx % 10) === 0) drawPxRect(sx, gy + 7, 2, 3, PAL.DIRT_HI);
+    if ((wx % 16) === 0) drawPxRect(sx, gy + 16, 2, 5, PAL.ROCK_MID);
+    if ((wx % 16) === 2) drawPxRect(sx, gy + 16, 2, 2, PAL.ROCK_HI);
+    if ((wx % 24) === 0) drawPxRect(sx, gy + 28, 2, 5, PAL.ROCK_DK);
+
+    drawPxRect(sx, gy - 1, 2, 1, PAL.INK);
+    drawPxRect(sx, gy, 2, 5, PAL.GRASS_MID);
+    drawPxRect(sx, gy, 2, 2, PAL.GRASS_HI);
+    if ((wx % 8) === 0) drawPxRect(sx, gy + 5, 2, 2, PAL.GRASS_DK);
+  }
+}
+
+function drawCargoBale(x, y) {
+  drawPxRect(x - 1, y - 1, 15, 11, PAL.INK);
+  drawPxRect(x, y, 13, 9, PAL.PACK_MID);
+  drawPxRect(x + 1, y + 1, 11, 3, PAL.PACK_HI);
+  drawPxRect(x, y + 7, 13, 2, PAL.PACK_DK);
+  drawPxRect(x + 5, y, 2, 9, PAL.ROPE);
+  drawPxRect(x, y + 4, 13, 1, PAL.ROPE);
+}
+
+function drawStartLanding() {
+  const sx = Math.floor(lvl.startPadX - camX);
+  const sy = Math.floor(getGroundY(lvl.startPadX + 40) - camY);
+  if (sx > VIEW_W + 60 || sx < -140) return;
+
+  drawPxRect(sx - 18, sy - 2, 56, 4, PAL.WATER_MID);
+  drawPxRect(sx - 14, sy - 2, 22, 2, PAL.WATER_HI);
+
+  drawPxRect(sx - 5, sy - 17, 58, 17, PAL.INK);
+  drawPxRect(sx, sy - 15, 48, 13, PAL.CANOE_MID);
+  drawPxRect(sx + 2, sy - 14, 44, 5, PAL.CANOE_HI);
+  drawPxRect(sx + 1, sy - 4, 46, 3, PAL.CANOE_DK);
+  drawPxRect(sx - 4, sy - 16, 4, 11, PAL.CANOE_DK);
+  drawPxRect(sx + 48, sy - 16, 4, 11, PAL.CANOE_DK);
+  for (let r = 7; r < 42; r += 8) {
+    drawPxRect(sx + r, sy - 13, 1, 9, PAL.CANOE_DK);
   }
 
-  window.addEventListener('message', function(event) {
-    const cmd = event.data;
-    
-    if (cmd === 'DPAD_UP_PRESS' || cmd === 'DPAD_UP') keys.up = true;
-    if (cmd === 'DPAD_DOWN_PRESS' || cmd === 'DPAD_DOWN') keys.down = true;
-    if (cmd === 'DPAD_LEFT_PRESS' || cmd === 'DPAD_LEFT') keys.left = true;
-    if (cmd === 'DPAD_RIGHT_PRESS' || cmd === 'DPAD_RIGHT') keys.right = true;
-    if (cmd === 'BUTTON_A') {
-      keys.a = true;
-      if (state === 'START' || state === 'GAMEOVER') {
-        if (state === 'GAMEOVER') {
-          stage = 1; 
-        }
-        initAudio();
-        initLevel();
-        state = 'PLAYING';
-        introScreen.style.display = 'none';
-        msgScreen.style.display = 'none';
-      }
-    }
-    
-    if (cmd === 'DPAD_UP_RELEASE') keys.up = false;
-    if (cmd === 'DPAD_DOWN_RELEASE') keys.down = false;
-    if (cmd === 'DPAD_LEFT_RELEASE') keys.left = false;
-    if (cmd === 'DPAD_RIGHT_RELEASE') keys.right = false;
-    if (cmd === 'BUTTON_A_RELEASE') keys.a = false;
-    
-    if(cmd === 'DPAD_UP' || cmd === 'DPAD_DOWN' || cmd === 'DPAD_LEFT' || cmd === 'DPAD_RIGHT') {
-      setTimeout(() => {
-        if(cmd === 'DPAD_UP') keys.up = false;
-        if(cmd === 'DPAD_DOWN') keys.down = false;
-        if(cmd === 'DPAD_LEFT') keys.left = false;
-        if(cmd === 'DPAD_RIGHT') keys.right = false;
-      }, 150); 
-    }
-    if (cmd === 'BUTTON_A') setTimeout(() => keys.a = false, 150);
-  });
+  const balePos = [
+    { ox: 58, oy: -10 },
+    { ox: 73, oy: -10 },
+    { ox: 65, oy: -20 }
+  ];
+  for (let i = 0; i < balesAtStart; i++) {
+    drawCargoBale(sx + balePos[i].ox, sy + balePos[i].oy);
+  }
 
-  window.addEventListener('keydown', (e) => {
-    if(e.key === 'ArrowUp') keys.up = true;
-    if(e.key === 'ArrowDown') keys.down = true;
-    if(e.key === 'ArrowLeft') keys.left = true;
-    if(e.key === 'ArrowRight') keys.right = true;
-    if(e.key === 'a' || e.key === 'Enter') window.postMessage('BUTTON_A', '*');
-  });
-  window.addEventListener('keyup', (e) => {
-    if(e.key === 'ArrowUp') keys.up = false;
-    if(e.key === 'ArrowDown') keys.down = false;
-    if(e.key === 'ArrowLeft') keys.left = false;
-    if(e.key === 'ArrowRight') keys.right = false;
-  });
+  if (!player.carrying && !droppedBale && balesAtStart > 0 && Math.floor(frame / 20) % 2 === 0) {
+    ctx.fillStyle = PAL.INK;
+    ctx.font = 'bold 8px Courier New';
+    ctx.fillText('PRESS B', sx + 53, sy - 26);
+    ctx.fillStyle = PAL.SASH_GOLD;
+    ctx.fillText('PRESS B', sx + 52, sy - 27);
+  }
+}
 
+function drawEndLanding() {
+  const ex = Math.floor(lvl.endPadX - camX);
+  const ey = Math.floor(getGroundY(lvl.endPadX + 40) - camY);
+  if (ex > VIEW_W + 40 || ex < -140) return;
+
+  drawCargoBale(ex + 18, ey - 10);
+  drawCargoBale(ex + 33, ey - 10);
+  drawCargoBale(ex + 48, ey - 10);
+  drawCargoBale(ex + 25, ey - 20);
+  drawCargoBale(ex + 40, ey - 20);
+
+  drawCrewMember(ex + 68, ey - 21, PAL.TUQUE_HI);
+  drawCrewMember(ex + 88, ey - 21, PAL.SASH_BLUE);
+
+  drawPxRect(ex + 106, ey - 34, 4, 34, PAL.INK);
+  drawPxRect(ex + 107, ey - 33, 2, 33, PAL.PACK_HI);
+  const wave = Math.floor(frame / 10) % 2;
+  drawPxRect(ex + 109, ey - 33 + wave, 16, 10, PAL.INK);
+  drawPxRect(ex + 110, ey - 32 + wave, 14, 8, PAL.SASH_RED);
+  drawPxRect(ex + 113, ey - 30 + wave, 8, 3, PAL.SASH_GOLD);
+}
+
+function drawCrewMember(x, y, hatCol) {
+  drawPxRect(x, y - 1, 11, 22, PAL.INK);
+  drawPxRect(x + 2, y + 14, 3, 6, PAL.PANTS_DK);
+  drawPxRect(x + 6, y + 14, 3, 6, PAL.PANTS_HI);
+  drawPxRect(x + 1, y + 7, 9, 8, PAL.CAPOTE_HI);
+  drawPxRect(x + 1, y + 11, 9, 2, PAL.SASH_RED);
+  drawPxRect(x + 2, y + 2, 7, 5, PAL.SKIN_HI);
+  drawPxRect(x + 2, y + 4, 1, 1, PAL.INK);
+  drawPxRect(x + 1, y, 9, 3, hatCol);
+}
+
+// --- CARTOON VILLAIN HENCHMAN 1: BANDIT GOPHER (WITH MONTY MOLE RUMBLE) ---
+function drawGopher(g) {
+  const jitter = (g.state === 'RUMBLE') ? (frame % 4 < 2 ? -1 : 1) : 0;
+  const sx = Math.floor(g.x - camX + jitter);
+  const sy = Math.floor(getGroundY(g.x + 8) - camY);
+  if (sx < -24 || sx > VIEW_W + 24) return;
+
+  drawPxRect(sx - 1, sy - 4, 18, 6, PAL.INK);
+  drawPxRect(sx, sy - 3, 16, 4, PAL.SAND_MID);
+  drawPxRect(sx + 2, sy - 5, 12, 3, PAL.SAND_HI);
+  drawPxRect(sx + 3, sy - 2, 2, 2, PAL.SAND_DK);
+  drawPxRect(sx + 10, sy - 3, 2, 2, PAL.ROCK_HI);
+  drawPxRect(sx + 3, sy - 4, 10, 2, PAL.INK);
+
+  if (g.state === 'RUMBLE') {
+    const p1 = (frame % 10);
+    const p2 = ((frame + 5) % 10);
+    drawPxRect(sx + 2 - Math.floor(p1 * 0.4), sy - 6 - p1, 3, 3, PAL.SAND_HI);
+    drawPxRect(sx + 12 + Math.floor(p2 * 0.4), sy - 6 - p2, 3, 3, PAL.DIRT_HI);
+    drawPxRect(sx + 7, sy - 7 - (frame % 7), 2, 2, PAL.ROCK_HI);
+  }
+
+  if (g.state === 'UP') {
+    drawPxRect(sx + 2, sy - 16, 12, 13, PAL.INK);
+    drawPxRect(sx + 3, sy - 15, 10, 11, PAL.GOPHER_MID);
+    drawPxRect(sx + 4, sy - 15, 8, 4, PAL.GOPHER_HI);
+    drawPxRect(sx + 2, sy - 17, 3, 3, PAL.INK);
+    drawPxRect(sx + 3, sy - 16, 2, 2, PAL.GOPHER_HI);
+    drawPxRect(sx + 11, sy - 17, 3, 3, PAL.INK);
+    drawPxRect(sx + 11, sy - 16, 2, 2, PAL.GOPHER_HI);
+    drawPxRect(sx + 3, sy - 13, 10, 3, PAL.GOPHER_MASK);
+    drawPxRect(sx + 4, sy - 12, 2, 2, PAL.CAPOTE_HI);
+    drawPxRect(sx + 10, sy - 12, 2, 2, PAL.CAPOTE_HI);
+    drawPxRect(sx + 5, sy - 12, 1, 1, PAL.RAVEN_EYE);
+    drawPxRect(sx + 10, sy - 12, 1, 1, PAL.RAVEN_EYE);
+    drawPxRect(sx + 6, sy - 9, 4, 2, PAL.CAPOTE_HI);
+    drawPxRect(sx + 8, sy - 9, 1, 2, PAL.INK);
+  }
+}
+
+// --- CARTOON VILLAIN HENCHMAN 2: SWOOPING RAVEN ---
+function drawRaven(r) {
+  if (r.cawDelay > 0) {
+    ctx.fillStyle = PAL.INK;
+    ctx.font = 'bold 9px Courier New';
+    ctx.fillText('CAW!', VIEW_W - 29, Math.max(28, Math.floor(r.targetY - camY - 22)));
+    ctx.fillStyle = PAL.RAVEN_BEAK;
+    ctx.fillText('CAW!', VIEW_W - 30, Math.max(27, Math.floor(r.targetY - camY - 23)));
+    return;
+  }
+
+  const sx = Math.floor(r.x - camX);
+  const sy = Math.floor(r.y - camY);
+  const flap = Math.floor(frame / 5) % 2;
+
+  drawPxRect(sx + 2, sy + 2, 16, 9, PAL.INK);
+  drawPxRect(sx + 3, sy + 3, 14, 7, PAL.RAVEN_MID);
+  drawPxRect(sx + 5, sy + 3, 9, 3, PAL.RAVEN_HI);
+  drawPxRect(sx - 2, sy + 4, 6, 4, PAL.INK);
+  drawPxRect(sx - 1, sy + 5, 5, 2, PAL.RAVEN_BEAK);
+  drawPxRect(sx + 4, sy + 4, 3, 3, PAL.CAPOTE_HI);
+  drawPxRect(sx + 4, sy + 5, 2, 2, PAL.RAVEN_EYE);
+  drawPxRect(sx + 4, sy + 3, 3, 1, PAL.INK);
+  drawPxRect(sx + 7, sy + 10, 2, 2, PAL.RAVEN_BEAK);
+  drawPxRect(sx + 11, sy + 10, 2, 2, PAL.RAVEN_BEAK);
+  if (flap === 0) {
+    drawPxRect(sx + 6, sy - 4, 9, 7, PAL.INK);
+    drawPxRect(sx + 7, sy - 3, 7, 5, PAL.RAVEN_HI);
+  } else {
+    drawPxRect(sx + 6, sy + 8, 9, 5, PAL.INK);
+    drawPxRect(sx + 7, sy + 9, 7, 3, PAL.RAVEN_DK);
+  }
+}
+
+// --- CARTOON VILLAIN HENCHMAN 3: BURGLAR ERMINE (NORMAL & FLATTENED) ---
+function drawErmine(e) {
+  const sx = Math.floor(e.x - camX);
+  const sy = Math.floor(e.y - camY);
+
+  if (e.state === 'SQUASHED') {
+    if (e.timer < 15 && Math.floor(frame / 3) % 2 === 0) return;
+    drawPxRect(sx - 5, sy + 5, 26, 6, PAL.INK);
+    drawPxRect(sx - 4, sy + 6, 24, 4, PAL.ERMINE_HI);
+    drawPxRect(sx + 5, sy + 6, 4, 4, PAL.ERMINE_BANDANA);
+    drawPxRect(sx + 13, sy + 6, 5, 3, PAL.ERMINE_MASK);
+    const starOff = (frame % 8 < 4) ? -2 : 2;
+    drawPxRect(sx + 7 + starOff, sy + 1, 3, 3, PAL.SASH_GOLD);
+    return;
+  }
+
+  const step = Math.floor(frame / 5) % 2;
+
+  ctx.save();
+  ctx.translate(sx + 8, sy);
+  if (e.vx < 0) ctx.scale(-1, 1);
+
+  drawPxRect(-9, 1, 18, 8, PAL.INK);
+  drawPxRect(-8, 2, 16, 6, PAL.ERMINE_HI);
+  drawPxRect(-7, 6, 14, 2, PAL.ERMINE_SH);
+  drawPxRect(2, 2, 3, 6, PAL.ERMINE_BANDANA);
+  drawPxRect(4, -1, 7, 7, PAL.INK);
+  drawPxRect(5, 0, 5, 5, PAL.ERMINE_HI);
+  drawPxRect(6, 1, 4, 2, PAL.ERMINE_MASK);
+  drawPxRect(8, 1, 1, 2, PAL.SASH_GOLD);
+  drawPxRect(-14, 2, 6, 4, PAL.INK);
+  drawPxRect(-13, 3, 4, 2, PAL.ERMINE_HI);
+  drawPxRect(-15, 3, 3, 2, PAL.INK);
+  drawPxRect(-6 + (step ? 2 : -1), 8, 3, 3, PAL.INK);
+  drawPxRect(3 + (step ? -1 : 2), 8, 3, 3, PAL.INK);
+
+  if (e.state === 'STEAL') {
+    drawCargoBale(-6, -10);
+  }
+  ctx.restore();
+}
+
+// --- CARTOON HERO: MICHEL DUMAS (WITH LONG WAIST-TIED SASH HANGING DOWN LEG) ---
+function drawVoyageur() {
+  if (player.hurtTimer > 0 && Math.floor(player.hurtTimer / 4) % 2 === 0) return;
+
+  const px = Math.floor(player.x - camX);
+  const py = Math.floor(player.y - camY);
+  const animFrame = Math.floor(player.animTick / 7);
+  const bob = (player.onGround && animFrame > 0 && !player.ducking) ? (animFrame % 2 === 0 ? -1 : 0) : 0;
+
+  ctx.save();
+  ctx.translate(px + 7, py);
+  if (player.facing < 0) ctx.scale(-1, 1);
+
+  const duckY = player.ducking ? 7 : 0;
+
+  // Heavy HBC Cargo Bale on back
+  if (player.carrying) {
+    drawPxRect(-13, 2 + bob + duckY, 12, 11, PAL.INK);
+    drawPxRect(-12, 3 + bob + duckY, 10, 9, PAL.PACK_MID);
+    drawPxRect(-11, 3 + bob + duckY, 8, 4, PAL.PACK_HI);
+    drawPxRect(-12, 7 + bob + duckY, 10, 1, PAL.ROPE);
+    drawPxRect(-7, 3 + bob + duckY, 1, 9, PAL.ROPE);
+    drawPxRect(-3, 4 + bob + duckY, 7, 1, PAL.ROPE);
+  }
+
+  // Legs & Boots
+  if (player.ducking) {
+    drawPxRect(-5, 16, 11, 5, PAL.INK);
+    drawPxRect(-4, 17, 9, 3, PAL.PANTS_HI);
+  } else if (!player.onGround) {
+    drawPxRect(-5, 13, 6, 7, PAL.INK);
+    drawPxRect(-4, 14, 4, 5, PAL.PANTS_DK);
+    drawPxRect(0, 12, 6, 7, PAL.INK);
+    drawPxRect(1, 13, 4, 5, PAL.PANTS_HI);
+  } else if (animFrame === 0) {
+    drawPxRect(-4, 14, 5, 7, PAL.INK);
+    drawPxRect(-3, 15, 3, 5, PAL.PANTS_DK);
+    drawPxRect(0, 14, 5, 7, PAL.INK);
+    drawPxRect(1, 15, 3, 5, PAL.PANTS_HI);
+  } else {
+    const stride = animFrame % 4;
+    const lOff = (stride === 1) ? -3 : (stride === 3 ? 2 : 0);
+    const rOff = (stride === 1) ? 3 : (stride === 3 ? -2 : 0);
+    drawPxRect(-3 + lOff, 14, 5, 7, PAL.INK);
+    drawPxRect(-2 + lOff, 15, 3, 5, PAL.PANTS_DK);
+    drawPxRect(-1 + rOff, 14, 5, 7, PAL.INK);
+    drawPxRect(0 + rOff, 15, 3, 5, PAL.PANTS_HI);
+  }
+
+  // White Wool Capote & Waist-Tied L'Assomption Sash
+  drawPxRect(-5, 7 + bob + duckY, 11, player.ducking ? 9 : 10, PAL.INK);
+  drawPxRect(-4, 8 + bob + duckY, 9, player.ducking ? 7 : 8, PAL.CAPOTE_HI);
+  if (!player.ducking) drawPxRect(-4, 14 + bob + duckY, 9, 2, PAL.CAPOTE_SH);
+  drawPxRect(-4, 12 + bob + duckY, 9, 2, PAL.SASH_RED);
+  drawPxRect(-2, 12 + bob + duckY, 5, 1, PAL.SASH_GOLD);
+  drawPxRect(2, 13 + bob + duckY, 3, 1, PAL.SASH_BLUE);
+
+  // Extended Sash Tail hanging down his leg
+  const sway = (animFrame > 0 && !player.ducking) ? (animFrame % 2 === 0 ? -1 : 0) : 0;
+  const tailLen = player.ducking ? 4 : 7;
+  drawPxRect(-5 + sway, 13 + bob + duckY, 4, tailLen + 1, PAL.INK);
+  drawPxRect(-4 + sway, 13 + bob + duckY, 2, tailLen, PAL.SASH_RED);
+  drawPxRect(-4 + sway, 15 + bob + duckY, 2, 1, PAL.SASH_GOLD);
+  if (!player.ducking) {
+    drawPxRect(-4 + sway, 17 + bob + duckY, 2, 1, PAL.SASH_BLUE);
+    drawPxRect(-4 + sway, 19 + bob + duckY, 2, 1, PAL.SASH_GOLD);
+  }
+
+  // Expressive Cartoon Head & Beard
+  drawPxRect(-3, 2 + bob + duckY, 10, 7, PAL.INK);
+  drawPxRect(-2, 3 + bob + duckY, 8, 5, PAL.SKIN_HI);
+  drawPxRect(3, 3 + bob + duckY, 2, 3, PAL.CAPOTE_HI);
+  drawPxRect(4, 4 + bob + duckY, 1, 2, PAL.INK);
+  drawPxRect(0, 7 + bob + duckY, 6, 2, PAL.PACK_DK);
+
+  // Bright Red Knit Tuque
+  drawPxRect(-4, -1 + bob + duckY, 11, 5, PAL.INK);
+  drawPxRect(-3, 0 + bob + duckY, 9, 3, PAL.TUQUE_MID);
+  drawPxRect(-2, 0 + bob + duckY, 7, 2, PAL.TUQUE_HI);
+  drawPxRect(-6, 1 + bob + duckY, 3, 4, PAL.INK);
+  drawPxRect(-5, 2 + bob + duckY, 2, 2, PAL.TUQUE_DK);
+
+  ctx.restore();
+}
+
+function drawHUD() {
+  drawPxRect(0, 0, VIEW_W, 18, 'rgba(10, 16, 24, 0.86)');
+  drawPxRect(0, 18, VIEW_W, 1, PAL.SASH_GOLD);
+
+  ctx.fillStyle = PAL.SASH_GOLD;
+  ctx.font = 'bold 9px Courier New';
+  ctx.textAlign = 'left';
+  ctx.fillText(`STAGE ${stage}: ${BIOMES[lvl.biomeIdx].name}`, 6, 12);
+
+  ctx.textAlign = 'right';
+  const statusTxt = player.carrying ? 'CARRYING' : (droppedBale ? 'RETRIEVE!' : (ermine && ermine.state === 'STEAL' ? 'STOMP ERMINE!' : 'GET BALE'));
+  ctx.fillStyle = player.carrying ? PAL.GRASS_HI : (droppedBale || (ermine && ermine.state === 'STEAL') ? PAL.TUQUE_HI : PAL.SASH_GOLD);
+  ctx.fillText(statusTxt, VIEW_W - 56, 12);
+
+  const totalLeft = balesAtStart + (player.carrying ? 1 : 0) + (droppedBale ? 1 : 0) + (ermine && ermine.state === 'STEAL' ? 1 : 0);
+  for (let i = 0; i < 3; i++) {
+    drawPxRect(VIEW_W - 46 + i * 14, 5, 10, 8, i < totalLeft ? PAL.PACK_HI : PAL.ROCK_DK);
+    if (i < totalLeft) drawPxRect(VIEW_W - 46 + i * 14, 8, 10, 1, PAL.ROPE);
+  }
+  ctx.textAlign = 'left';
+}
+
+function drawTitleScreen() {
+  const biome = BIOMES[0];
+  drawDeepBackground(biome);
+  drawMidLayerForest(biome);
+  drawPxRect(0, VIEW_H - 46, VIEW_W, 46, PAL.DIRT_DK);
+  drawPxRect(0, VIEW_H - 47, VIEW_W, 1, PAL.INK);
+  drawPxRect(0, VIEW_H - 46, VIEW_W, 5, PAL.GRASS_MID);
+  drawPxRect(0, VIEW_H - 46, VIEW_W, 2, PAL.GRASS_HI);
+
+  drawPxRect(VIEW_W / 2 - 122, 26, 244, 62, 'rgba(10, 16, 24, 0.88)');
+  ctx.strokeStyle = PAL.SASH_GOLD;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(VIEW_W / 2 - 122, 26, 244, 62);
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = PAL.SASH_GOLD;
+  ctx.font = 'bold 18px Courier New';
+  ctx.fillText('LE GRAND PORTAGE', VIEW_W / 2, 52);
+
+  ctx.fillStyle = PAL.CAPOTE_MID;
+  ctx.font = 'bold 9px Courier New';
+  ctx.fillText('CUMBERLAND HOUSE • LA RONGE • LA LOCHE', VIEW_W / 2, 72);
+
+  if (Math.floor(frame / 25) % 2 === 0) {
+    ctx.fillStyle = PAL.WATER_HI;
+    ctx.font = 'bold 11px Courier New';
+    ctx.fillText("PRESS 'X' OR 'ESC' TO START", VIEW_W / 2, 114);
+  }
+
+  ctx.fillStyle = PAL.CAPOTE_HI;
+  ctx.font = '9px Courier New';
+  ctx.fillText('ARROWS: MOVE • X(A): JUMP • Z(B): DUCK/PICKUP', VIEW_W / 2, 134);
+  ctx.textAlign = 'left';
+}
+
+function drawOverlay(title, sub, color) {
+  drawPxRect(0, 0, VIEW_W, VIEW_H, 'rgba(8, 12, 20, 0.78)');
+  ctx.textAlign = 'center';
+  ctx.fillStyle = color;
+  ctx.font = 'bold 17px Courier New';
+  ctx.fillText(title, VIEW_W / 2, VIEW_H / 2 - 12);
+  ctx.fillStyle = PAL.CAPOTE_HI;
+  ctx.font = 'bold 10px Courier New';
+  ctx.fillText(sub, VIEW_W / 2, VIEW_H / 2 + 10);
+  if (state === 'GAMEOVER' || state === 'VICTORY') {
+    if (Math.floor(frame / 25) % 2 === 0) {
+      ctx.fillStyle = PAL.SASH_GOLD;
+      ctx.fillText("PRESS 'X' OR 'ESC' TO PLAY AGAIN", VIEW_W / 2, VIEW_H / 2 + 34);
+    }
+  }
+  ctx.textAlign = 'left';
+}
+
+function render() {
+  ctx.clearRect(0, 0, VIEW_W, VIEW_H);
+
+  if (state === 'TITLE') {
+    drawTitleScreen();
+    return;
+  }
+
+  const biome = BIOMES[lvl.biomeIdx];
+  drawDeepBackground(biome);
+  drawMidLayerForest(biome);
+  drawTerrain();
+  drawStartLanding();
+  drawEndLanding();
+  for (const g of lvl.gophers) drawGopher(g);
+  if (droppedBale) drawCargoBale(droppedBale.x - camX, droppedBale.y - camY);
+  if (ermine) drawErmine(ermine);
+  drawVoyageur();
+  for (const r of ravens) drawRaven(r);
+
+  drawHUD();
+
+  if (state === 'STAGE_CLEAR') {
+    drawOverlay('PORTAGE DELIVERED!', `${biome.name} COMPLETE — TRÈS BIEN!`, PAL.WATER_HI);
+  } else if (state === 'VICTORY') {
+    drawOverlay('BRIGADE ARRIVED!', 'ALL 3 PORTAGES COMPLETED!', PAL.SASH_GOLD);
+  } else if (state === 'GAMEOVER') {
+    drawOverlay('ALL BALES LOST', 'THE ERMINE CLAIMED THE CARGO', PAL.TUQUE_HI);
+  }
+
+  if (paused) {
+    drawOverlay('PAUSED', 'PRESS ESC TO RESUME', PAL.SASH_GOLD);
+  }
+}
+
+function gameLoop() {
+  updateGame();
+  render();
   requestAnimationFrame(gameLoop);
+}
 
+// ============================================================================
+// ARCADE CABINET postMessage BRIDGE
+// ============================================================================
+const holdTimers = {};
+function pulseDir(dir, ms = 145) {
+  keys[dir] = true;
+  clearTimeout(holdTimers[dir]);
+  holdTimers[dir] = setTimeout(() => { keys[dir] = false; }, ms);
+}
+
+function handleStartAction() {
+  initAudio();
+  if (state === 'TITLE' || state === 'GAMEOVER' || state === 'VICTORY') {
+    paused = false;
+    startStage(1);
+  } else if (state === 'PLAYING') {
+    paused = !paused;
+  }
+}
+
+window.addEventListener('message', (event) => {
+  const raw = event.data;
+  const cmd = typeof raw === 'string' ? raw : (raw && raw.type ? raw.type : '');
+
+  if (cmd === 'PAUSE') { paused = true; return; }
+  if (cmd === 'RESUME') { paused = false; return; }
+  if (cmd === 'START') { handleStartAction(); return; }
+
+  if (cmd === 'DPAD_UP_PRESS') keys.up = true;
+  else if (cmd === 'DPAD_UP_RELEASE') keys.up = false;
+  else if (cmd === 'DPAD_UP') pulseDir('up');
+
+  if (cmd === 'DPAD_DOWN_PRESS') keys.down = true;
+  else if (cmd === 'DPAD_DOWN_RELEASE') keys.down = false;
+  else if (cmd === 'DPAD_DOWN') pulseDir('down');
+
+  if (cmd === 'DPAD_LEFT_PRESS') keys.left = true;
+  else if (cmd === 'DPAD_LEFT_RELEASE') keys.left = false;
+  else if (cmd === 'DPAD_LEFT') pulseDir('left');
+
+  if (cmd === 'DPAD_RIGHT_PRESS') keys.right = true;
+  else if (cmd === 'DPAD_RIGHT_RELEASE') keys.right = false;
+  else if (cmd === 'DPAD_RIGHT') pulseDir('right');
+
+  if (cmd === 'BUTTON_A' || cmd === 'BUTTON_A_PRESS') {
+    keys.a = true;
+    if (state !== 'PLAYING') handleStartAction();
+    if (cmd === 'BUTTON_A') setTimeout(() => { keys.a = false; }, 120);
+  } else if (cmd === 'BUTTON_A_RELEASE') {
+    keys.a = false;
+  }
+
+  if (cmd === 'BUTTON_B' || cmd === 'BUTTON_B_PRESS') {
+    keys.b = true;
+    if (cmd === 'BUTTON_B') setTimeout(() => { keys.b = false; }, 160);
+  } else if (cmd === 'BUTTON_B_RELEASE') {
+    keys.b = false;
+  }
+});
+
+// ============================================================================
+// DEVELOPER MODE KEYS (Arrows = Direction, Z = B, X = A, Esc = Start)
+// ============================================================================
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'ArrowUp') keys.up = true;
+  if (e.key === 'ArrowDown') keys.down = true;
+  if (e.key === 'ArrowLeft') keys.left = true;
+  if (e.key === 'ArrowRight') keys.right = true;
+
+  // z = B (Duck / Pick Up)
+  if (e.key === 'z' || e.key === 'Z') {
+    keys.b = true;
+  }
+  // x = A (Jump)
+  if (e.key === 'x' || e.key === 'X') {
+    keys.a = true;
+    if (state !== 'PLAYING') handleStartAction();
+  }
+  // esc = Start (Start Game / Toggle Pause)
+  if (e.key === 'Escape') {
+    handleStartAction();
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.key === 'ArrowUp') keys.up = false;
+  if (e.key === 'ArrowDown') keys.down = false;
+  if (e.key === 'ArrowLeft') keys.left = false;
+  if (e.key === 'ArrowRight') keys.right = false;
+  if (e.key === 'z' || e.key === 'Z') keys.b = false;
+  if (e.key === 'x' || e.key === 'X') keys.a = false;
+});
+
+requestAnimationFrame(gameLoop);
 </script>
 </body>
 </html>
