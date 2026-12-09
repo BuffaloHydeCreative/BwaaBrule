@@ -3676,6 +3676,17 @@ function pulseDir(dir, ms = 145) {
   holdTimers[dir] = setTimeout(() => { keys[dir] = false; }, ms);
 }
 
+function clearAllInputs() {
+  keys.up = false;
+  keys.down = false;
+  keys.left = false;
+  keys.right = false;
+  keys.a = false;
+  keys.b = false;
+  Object.keys(holdTimers).forEach((k) => clearTimeout(holdTimers[k]));
+}
+window.addEventListener('blur', clearAllInputs);
+
 function handleStartAction() {
   initAudio();
   if (state === 'TITLE' || state === 'GAMEOVER' || state === 'VICTORY' || !lvl) {
@@ -3693,8 +3704,9 @@ function handleStartAction() {
 window.addEventListener('message', (event) => {
   const raw = event.data;
   const cmd = typeof raw === 'string' ? raw : (raw && raw.type ? raw.type : '');
+  const pressedFlag = (raw && typeof raw === 'object' && typeof raw.pressed === 'boolean') ? raw.pressed : null;
 
-  if (cmd === 'PAUSE') { paused = true; return; }
+  if (cmd === 'PAUSE') { paused = true; clearAllInputs(); return; }
   if (cmd === 'RESUME') {
     paused = false;
     if (!lvl && (state === 'PLAYING' || state === 'CUTSCENE')) enterCutscene(1);
@@ -3718,27 +3730,33 @@ window.addEventListener('message', (event) => {
   else if (cmd === 'DPAD_RIGHT_RELEASE') keys.right = false;
   else if (cmd === 'DPAD_RIGHT') pulseDir('right');
 
-  if (cmd === 'BUTTON_A' || cmd === 'BUTTON_A_PRESS') {
+  if (cmd === 'BUTTON_A_RELEASE' || cmd === 'BUTTON_A_UP' || (cmd === 'BUTTON_A' && pressedFlag === false)) {
+    clearTimeout(holdTimers.a);
+    keys.a = false;
+  } else if (cmd === 'BUTTON_A' || cmd === 'BUTTON_A_PRESS' || cmd === 'BUTTON_A_DOWN') {
     if (state === 'CUTSCENE') {
       advanceCutsceneDialogue();
       return;
     }
+    clearTimeout(holdTimers.a);
     keys.a = true;
     if (state !== 'PLAYING' && state !== 'STAGE_CLEAR' && state !== 'WORLD_MAP') handleStartAction();
-    if (cmd === 'BUTTON_A') setTimeout(() => { keys.a = false; }, 120);
-  } else if (cmd === 'BUTTON_A_RELEASE') {
-    keys.a = false;
+    if (cmd === 'BUTTON_A' && pressedFlag === null) {
+      holdTimers.a = setTimeout(() => { keys.a = false; }, 120);
+    }
   }
 
-  if (cmd === 'BUTTON_B' || cmd === 'BUTTON_B_PRESS') {
+  // B Button: Full hold support for ducking across both PRESS/RELEASE and BUTTON_B controller protocols
+  if (cmd === 'BUTTON_B_RELEASE' || cmd === 'BUTTON_B_UP' || (cmd === 'BUTTON_B' && pressedFlag === false)) {
+    clearTimeout(holdTimers.b);
+    keys.b = false;
+  } else if (cmd === 'BUTTON_B_PRESS' || cmd === 'BUTTON_B_DOWN' || cmd === 'BUTTON_B') {
     if (state === 'CUTSCENE') {
       advanceCutsceneDialogue();
       return;
     }
+    clearTimeout(holdTimers.b);
     keys.b = true;
-    if (cmd === 'BUTTON_B') setTimeout(() => { keys.b = false; }, 160);
-  } else if (cmd === 'BUTTON_B_RELEASE') {
-    keys.b = false;
   }
 });
 
