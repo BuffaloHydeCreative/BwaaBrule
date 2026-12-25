@@ -4512,6 +4512,83 @@
         requestAnimationFrame(bootLoop);
     }
     requestAnimationFrame(bootLoop);
+    // === USB GAMEPAD CONTROLLER BRIDGE ===
+const gpState = {
+  dir: null,
+  btnA: false,
+  btnB: false,
+  btnStart: false
+};
+
+const STICK_DEADZONE = 0.5;
+
+function pollGamepad() {
+  const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+  // Grab the first connected USB controller
+  const gp = Array.from(gamepads).find(g => g && g.connected);
+
+  if (gp) {
+    // 1. DIRECTIONAL INPUT (D-Pad buttons 12-15 OR Left Analog Stick)
+    let newDir = null;
+    const axisX = gp.axes[0] || 0;
+    const axisY = gp.axes[1] || 0;
+
+    if (gp.buttons[12]?.pressed || axisY < -STICK_DEADZONE) {
+      newDir = 'DPAD_UP';
+    } else if (gp.buttons[13]?.pressed || axisY > STICK_DEADZONE) {
+      newDir = 'DPAD_DOWN';
+    } else if (gp.buttons[14]?.pressed || axisX < -STICK_DEADZONE) {
+      newDir = 'DPAD_LEFT';
+    } else if (gp.buttons[15]?.pressed || axisX > STICK_DEADZONE) {
+      newDir = 'DPAD_RIGHT';
+    }
+
+    // Trigger your existing hold-repeat joystick logic only when direction changes
+    if (newDir !== gpState.dir) {
+      gpState.dir = newDir;
+      if (newDir) {
+        startSendingDirection(newDir);
+      } else {
+        stopSendingDirection();
+      }
+    }
+
+    // 2. BUTTON A (Press & Release for both tap and hold-to-charge games)
+    const aPressed = Boolean(gp.buttons[0]?.pressed);
+    if (aPressed && !gpState.btnA) {
+      pressActionButton('BUTTON_A');
+    } else if (!aPressed && gpState.btnA) {
+      releaseActionButton('BUTTON_A');
+    }
+    gpState.btnA = aPressed;
+
+    // 3. BUTTON B (Press & Release)
+    const bPressed = Boolean(gp.buttons[1]?.pressed);
+    if (bPressed && !gpState.btnB) {
+      pressActionButton('BUTTON_B');
+    } else if (!bPressed && gpState.btnB) {
+      releaseActionButton('BUTTON_B');
+    }
+    gpState.btnB = bPressed;
+
+    // 4. START / HOME BUTTON (Single trigger on press)
+    const startPressed = Boolean(gp.buttons[9]?.pressed);
+    if (startPressed && !gpState.btnStart) {
+      // Replace with your exact pause/home toggle function name if renamed
+      btnHome();
+    }
+    gpState.btnStart = startPressed;
+  }
+
+  requestAnimationFrame(pollGamepad);
+}
+
+// Start polling as soon as a controller is detected
+window.addEventListener('gamepadconnected', (e) => {
+  console.log(`USB Gamepad connected: ${e.gamepad.id}`);
+});
+
+requestAnimationFrame(pollGamepad);
   </script>
 </body>
 </html>
