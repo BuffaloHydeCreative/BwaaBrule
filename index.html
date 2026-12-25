@@ -2777,14 +2777,7 @@
       ctx.fillRect(W - 155, H - 42, 155, 6);
     }
 
-    // 360-Degree Panoramic Sweep of the 1860s Forks:
-    // 1. St. Boniface Cathedral & Convent (x = 180) — Sun ALWAYS rises and stays between the twin towers!
-    // 2. Red River Facing South (x = 520)
-    // 3. Fort Rouge — Forks with Assiniboine River on RIGHT frame (x = 880)
-    // 4. Upper Fort Garry (x = 1220) — Crescent Moon rises and falls cleanly under Upper Fort Garry!
-    // 5. Early "Winnipeg" Settlement — Saloon, Shop & Watermill immediate right of Fort Garry (x = 1520)
-    // 6. Red River Facing North / Point Douglas (x = 1880)
-    // 7. St. Boniface Village — Log Houses & Townsfolk returning to St. Boniface Cathedral (x = 2200)
+    // 360-Degree Panoramic Sweep of the 1860s Forks
     const panoCanvas = document.getElementById('forksPanoramaCanvas');
     const pCtx = panoCanvas.getContext('2d');
     pCtx.imageSmoothingEnabled = false;
@@ -3842,7 +3835,7 @@
         drawPortageLaLocheYorkBoat(ctx, cx - 4, fortY + 46, tick, 1.48);
       }
 
-      // 4. Lower Title Banner Plate
+      // Lower Title Banner Plate
       const plateY = H - 76;
       ctx.fillStyle = 'rgba(6, 8, 16, 0.92)';
       ctx.fillRect(10, plateY, W - 20, 66);
@@ -4511,84 +4504,127 @@
         }
         requestAnimationFrame(bootLoop);
     }
-    requestAnimationFrame(bootLoop);
-    // === USB GAMEPAD CONTROLLER BRIDGE ===
-const gpState = {
-  dir: null,
-  btnA: false,
-  btnB: false,
-  btnStart: false
-};
 
-const STICK_DEADZONE = 0.5;
+    /* --- USB GAMEPAD CONTROLLER BRIDGE (8BITDO LAYOUT) --- */
+    // Tracks frame-over-frame button & directional states so press, hold-duration,
+    // and release events fire identically to touch and keyboard inputs.
+    const gpState = {
+      dir: null,
+      btnA: false,
+      btnB: false,
+      btnStart: false
+    };
 
-function pollGamepad() {
-  const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
-  // Grab the first connected USB controller
-  const gp = Array.from(gamepads).find(g => g && g.connected);
+    const GP_STICK_DEADZONE = 0.5;
 
-  if (gp) {
-    // 1. DIRECTIONAL INPUT (D-Pad buttons 12-15 OR Left Analog Stick)
-    let newDir = null;
-    const axisX = gp.axes[0] || 0;
-    const axisY = gp.axes[1] || 0;
-
-    if (gp.buttons[12]?.pressed || axisY < -STICK_DEADZONE) {
-      newDir = 'DPAD_UP';
-    } else if (gp.buttons[13]?.pressed || axisY > STICK_DEADZONE) {
-      newDir = 'DPAD_DOWN';
-    } else if (gp.buttons[14]?.pressed || axisX < -STICK_DEADZONE) {
-      newDir = 'DPAD_LEFT';
-    } else if (gp.buttons[15]?.pressed || axisX > STICK_DEADZONE) {
-      newDir = 'DPAD_RIGHT';
-    }
-
-    // Trigger your existing hold-repeat joystick logic only when direction changes
-    if (newDir !== gpState.dir) {
-      gpState.dir = newDir;
-      if (newDir) {
-        startSendingDirection(newDir);
-      } else {
+    // Safely clears any held gamepad directions or buttons if unplugged mid-session
+    function clearGamepadInputs() {
+      if (gpState.dir) {
+        gpState.dir = null;
         stopSendingDirection();
+        if (!isDragging && activeDirectionKeys.size === 0) {
+          joyStick.classList.remove('dragging');
+          joyStick.style.transform = 'translate(0px, 0px)';
+        }
+      }
+      if (gpState.btnA) {
+        gpState.btnA = false;
+        releaseActionButton('BUTTON_A');
+      }
+      if (gpState.btnB) {
+        gpState.btnB = false;
+        releaseActionButton('BUTTON_B');
+      }
+      if (gpState.btnStart) {
+        gpState.btnStart = false;
+        btnStartEl.classList.remove('active-press');
       }
     }
 
-    // 2. BUTTON A (Press & Release for both tap and hold-to-charge games)
-    const aPressed = Boolean(gp.buttons[0]?.pressed);
-    if (aPressed && !gpState.btnA) {
-      pressActionButton('BUTTON_A');
-    } else if (!aPressed && gpState.btnA) {
-      releaseActionButton('BUTTON_A');
+    function pollGamepad() {
+      try {
+        const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
+        const gp = Array.from(gamepads).find(g => g && g.connected);
+
+        if (gp) {
+          // 1. DIRECTIONAL INPUT (D-Pad buttons 12-15 OR Left Analog Stick)
+          let newDir = null;
+          const axisX = gp.axes[0] || 0;
+          const axisY = gp.axes[1] || 0;
+
+          if (gp.buttons[12]?.pressed || axisY < -GP_STICK_DEADZONE) {
+            newDir = 'DPAD_UP';
+          } else if (gp.buttons[13]?.pressed || axisY > GP_STICK_DEADZONE) {
+            newDir = 'DPAD_DOWN';
+          } else if (gp.buttons[14]?.pressed || axisX < -GP_STICK_DEADZONE) {
+            newDir = 'DPAD_LEFT';
+          } else if (gp.buttons[15]?.pressed || axisX > GP_STICK_DEADZONE) {
+            newDir = 'DPAD_RIGHT';
+          }
+
+          if (newDir !== gpState.dir) {
+            gpState.dir = newDir;
+            if (newDir) {
+              startSendingDirection(newDir);
+              if (!isDragging && activeDirectionKeys.size === 0) {
+                const [ox, oy] = DIR_TO_OFFSET[newDir];
+                joyStick.classList.add('dragging');
+                joyStick.style.transform = `translate(${ox}px, ${oy}px)`;
+              }
+            } else {
+              stopSendingDirection();
+              if (!isDragging && activeDirectionKeys.size === 0) {
+                joyStick.classList.remove('dragging');
+                joyStick.style.transform = 'translate(0px, 0px)';
+              }
+            }
+          }
+
+          // 2. BUTTON A (8BitDo Right Face Button = Index 1)
+          const aPressed = Boolean(gp.buttons[1]?.pressed);
+          if (aPressed && !gpState.btnA) {
+            pressActionButton('BUTTON_A');
+          } else if (!aPressed && gpState.btnA) {
+            releaseActionButton('BUTTON_A');
+          }
+          gpState.btnA = aPressed;
+
+          // 3. BUTTON B (8BitDo Bottom Face Button = Index 0)
+          const bPressed = Boolean(gp.buttons[0]?.pressed);
+          if (bPressed && !gpState.btnB) {
+            pressActionButton('BUTTON_B');
+          } else if (!bPressed && gpState.btnB) {
+            releaseActionButton('BUTTON_B');
+          }
+          gpState.btnB = bPressed;
+
+          // 4. START BUTTON (Index 9 -> System Pause / Settings HUD)
+          const startPressed = Boolean(gp.buttons[9]?.pressed);
+          if (startPressed && !gpState.btnStart) {
+            btnStartEl.classList.add('active-press');
+            handleSystemMenuTrigger();
+          } else if (!startPressed && gpState.btnStart) {
+            btnStartEl.classList.remove('active-press');
+          }
+          gpState.btnStart = startPressed;
+        }
+      } catch (err) {
+        // Safely continue polling if browser restricts Gamepad API before user activation
+      }
+
+      requestAnimationFrame(pollGamepad);
     }
-    gpState.btnA = aPressed;
 
-    // 3. BUTTON B (Press & Release)
-    const bPressed = Boolean(gp.buttons[1]?.pressed);
-    if (bPressed && !gpState.btnB) {
-      pressActionButton('BUTTON_B');
-    } else if (!bPressed && gpState.btnB) {
-      releaseActionButton('BUTTON_B');
-    }
-    gpState.btnB = bPressed;
+    window.addEventListener('gamepadconnected', (e) => {
+      console.log(`USB Gamepad connected: ${e.gamepad.id}`);
+    });
 
-    // 4. START / HOME BUTTON (Single trigger on press)
-    const startPressed = Boolean(gp.buttons[9]?.pressed);
-    if (startPressed && !gpState.btnStart) {
-      // Replace with your exact pause/home toggle function name if renamed
-      btnHome();
-    }
-    gpState.btnStart = startPressed;
-  }
+    window.addEventListener('gamepaddisconnected', () => {
+      clearGamepadInputs();
+    });
 
-  requestAnimationFrame(pollGamepad);
-}
-
-// Start polling as soon as a controller is detected
-window.addEventListener('gamepadconnected', (e) => {
-  console.log(`USB Gamepad connected: ${e.gamepad.id}`);
-});
-
-requestAnimationFrame(pollGamepad);
+    requestAnimationFrame(pollGamepad);
+    requestAnimationFrame(bootLoop);
   </script>
 </body>
 </html>
